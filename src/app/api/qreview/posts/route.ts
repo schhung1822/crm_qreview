@@ -19,6 +19,7 @@ import {
 } from "@/lib/qreview/api";
 import { getDbPool, queryRows } from "@/lib/qreview/db";
 import { sanitizePostContent } from "@/lib/qreview/post-content";
+import { findSiteUserIdByEmail } from "@/lib/qreview/site-users";
 
 export const runtime = "nodejs";
 
@@ -303,6 +304,8 @@ export async function POST(request: Request) {
       return badRequest(error ?? "Dữ liệu không hợp lệ.");
     }
 
+    const authorId = await findSiteUserIdByEmail(guard.actorEmail);
+
     const now = new Date();
 
     // Dang bai ma chua chon ngay thi lay thoi diem hien tai.
@@ -323,7 +326,7 @@ export async function POST(request: Request) {
         value.excerpt,
         value.content,
         value.coverImage,
-        guard.actorId,
+        authorId,
         value.status,
         value.isFeatured,
         value.seoTitle,

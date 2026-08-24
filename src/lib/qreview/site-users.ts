@@ -1,6 +1,8 @@
 import "server-only";
 
-import { getDbPool } from "@/lib/qreview/db";
+import type { RowDataPacket } from "mysql2/promise";
+
+import { getDbPool, queryRows } from "@/lib/qreview/db";
 
 /**
  * Cac tien ich lam viec voi TAI KHOAN CUA WEBSITE Qreview (bang `users` trong
@@ -32,6 +34,36 @@ export function isAdminEmail(email: string | null | undefined) {
   }
 
   return getAdminEmailsFromEnv().includes(email.trim().toLowerCase());
+}
+
+type SiteUserIdRow = RowDataPacket & {
+  id: number | string;
+};
+
+/**
+ * Tim ID so cua tai khoan WEBSITE theo email CRM dang thao tac.
+ *
+ * Hai he tai khoan la doc lap: ID CRM co dang `usr_...`, con cac cot nhu
+ * `posts.author_id` lien ket toi `users.id` kieu so cua website. Neu email CRM
+ * khong co tai khoan website tuong ung thi tra ve null de cac cot nullable van
+ * luu duoc ban ghi, thay vi chen nham ID chuoi va lam MySQL tra 500.
+ */
+export async function findSiteUserIdByEmail(
+  email: string | null | undefined
+): Promise<number | null> {
+  const normalizedEmail = email?.trim().toLowerCase();
+
+  if (!normalizedEmail) {
+    return null;
+  }
+
+  const rows = await queryRows<SiteUserIdRow>(
+    "SELECT id FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1",
+    [normalizedEmail]
+  );
+  const userId = Number(rows[0]?.id);
+
+  return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
 }
 
 /** Xoa toan bo phien cua mot tai khoan website (khoa tai khoan, doi vai tro...). */
