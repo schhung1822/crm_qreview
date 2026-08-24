@@ -4,6 +4,20 @@ import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import { saveGeneratedImage } from '../ai/image-store';
 import { requestBaseUrl } from '../base-url';
 import { safeFetchBuffer } from '../security/safe-fetch';
+import {
+  SOCIAL_IMAGE_TEXT_COLOR,
+  SOCIAL_IMAGE_TEXT_FADE_RATIO,
+  SOCIAL_IMAGE_TEXT_LOGO_MAX_HEIGHT_RATIO,
+  SOCIAL_IMAGE_TEXT_LOGO_MAX_WIDTH_RATIO,
+  SOCIAL_IMAGE_TEXT_MODE,
+  SOCIAL_IMAGE_TEXT_TEXT_HEIGHT_RATIO,
+  SOCIAL_IMAGE_TEXT_TEXT_WIDTH_RATIO,
+  getSocialImageTextLayout,
+  getSocialImageTextMaxFontSize,
+  normalizeSocialImageText,
+  socialImageTextLines,
+  type SocialImageProcessingMode,
+} from './image-overlay';
 
 // Kích thước "thiết kế" (design units) — mọi thông số bố cục (khung, logo, inset) tính theo khung
 // 1080 này. Ảnh THẬT được render ở bội số của khung (renderScale) tuỳ độ phân giải ảnh gốc, để
@@ -26,6 +40,8 @@ const JPEG_QUALITY_STEPS = [95, 92, 88, 84];
 const MAX_OUTPUT_BYTES = 3.8 * 1024 * 1024;
 
 export interface SocialImageProcessingOptions {
+  mode?: SocialImageProcessingMode;
+  overlayText?: string;
   scale?: number;
   barHeight?: number;
   cropSquare?: boolean;
@@ -68,23 +84,51 @@ async function readAsset(value: string): Promise<Buffer | null> {
   return null;
 }
 
+interface LogoOverlayLayout {
+  placement?: 'top-right' | 'bottom-right';
+  maxWidthRatio?: number;
+  maxHeightRatio?: number;
+  insetRatio?: number;
+}
+
 async function logoOverlay(
   frameThickness: number,
   canvasWidth: number,
   canvasHeight: number,
   renderScale: number,
   logoUrl?: string,
+  layout: LogoOverlayLayout = {},
 ): Promise<OverlayOptions | null> {
-  const logo = await readAsset(logoUrl?.trim() || '/images/qreview_toke.webp');
+  const defaultLogoUrl = '/images/qreview_toke.webp';
+  const requestedLogoUrl = logoUrl?.trim() || defaultLogoUrl;
+  const logo =
+    (await readAsset(requestedLogoUrl)) ??
+    (requestedLogoUrl === defaultLogoUrl ? null : await readAsset(defaultLogoUrl));
   if (!logo) return null;
 
-  const inset = Math.round(LOGO_INSET * renderScale);
+  const placement = layout.placement ?? 'bottom-right';
+  const inset = Math.max(
+    0,
+    Math.round(
+      layout.insetRatio === undefined
+        ? LOGO_INSET * renderScale
+        : canvasWidth * layout.insetRatio,
+    ),
+  );
   const maxLogoWidth = Math.min(
-    Math.round(LOGO_MAX_WIDTH * renderScale),
+    Math.round(
+      layout.maxWidthRatio === undefined
+        ? LOGO_MAX_WIDTH * renderScale
+        : canvasWidth * layout.maxWidthRatio,
+    ),
     canvasWidth - frameThickness * 2 - inset * 2,
   );
   const maxLogoHeight = Math.min(
-    Math.round(LOGO_MAX_HEIGHT * renderScale),
+    Math.round(
+      layout.maxHeightRatio === undefined
+        ? LOGO_MAX_HEIGHT * renderScale
+        : canvasHeight * layout.maxHeightRatio,
+    ),
     canvasHeight - frameThickness * 2 - inset * 2,
   );
   if (maxLogoWidth < 8 || maxLogoHeight < 8) return null;
@@ -105,7 +149,10 @@ async function logoOverlay(
   return {
     input: renderedLogo.data,
     left: canvasWidth - frameThickness - inset - logoWidth,
-    top: canvasHeight - frameThickness - inset - logoHeight,
+    top:
+      placement === 'top-right'
+        ? frameThickness + inset
+        : canvasHeight - frameThickness - inset - logoHeight,
   };
 }
 
@@ -144,6 +191,17 @@ export function getSocialImageOutputDimensions(
     outputWidth: innerWidth + safeFrameThickness * 2,
     outputHeight: innerHeight + safeFrameThickness * 2,
   };
+}
+
+/**
+ * Ảnh chèn chữ giữ nguyên toàn bộ khung hình và tỷ lệ phần ảnh gốc, sau đó nối
+ * thêm dải đen cao 30% chiều cao ảnh. Chỉ hạ kích thước khi thành phẩm vượt giới hạn.
+ */
+export function getSocialImageTextOutputDimensions(
+  sourceWidth: number,
+  sourceHeight: number,
+) {
+  return getSocialImageTextLayout(sourceWidth, sourceHeight, MAX_OUTPUT_SIZE);
 }
 
 // Ảnh gốc thường lớn hơn khung 1080 rất nhiều. Thay vì luôn ép về 1080 (mất chi tiết vĩnh viễn),
@@ -189,6 +247,244 @@ async function saveSocialImage(
   return `${baseUrl}${rel}`;
 }
 
+function escapePangoMarkup(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function socialTextFontPath(): Promise<string> {
+  const candidates = [
+    path.join(process.cwd(), 'public', 'fonts', 'InterVariable.woff2'),
+    path.join(process.cwd(), 'src', 'app', 'fonts', 'InterVariable.woff2'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await fs.access(candidate);
+      return candidate;
+    } catch {
+      // Thử vị trí kế tiếp (dev source hoặc bundle runtime).
+    }
+  }
+  throw new Error('Không tìm thấy font Inter để chèn chữ tiếng Việt lên ảnh.');
+}
+
+export interface RenderedSocialImageTextLayer {
+  data: Buffer;
+  width: number;
+  height: number;
+  fontSize: number;
+  lines: string[];
+  textWidth: number;
+  textHeight: number;
+}
+
+/**
+ * Render chữ ở cỡ lớn nhất còn nằm trọn trong vùng an toàn. Việc chia dòng được
+ * thực hiện trước để luôn có tối đa ba dòng; vòng lặp này chỉ co/phóng cỡ chữ.
+ */
+export async function renderSocialImageTextLayer(
+  text: string,
+  canvasWidth: number,
+  bandHeight: number,
+): Promise<RenderedSocialImageTextLayer> {
+  const normalized = normalizeSocialImageText(text);
+  if (!normalized) throw new Error('Vui lòng nhập chữ hiển thị trên ảnh.');
+
+  const lines = socialImageTextLines(normalized);
+  const textWidth = Math.max(
+    1,
+    Math.round(canvasWidth * SOCIAL_IMAGE_TEXT_TEXT_WIDTH_RATIO),
+  );
+  const textHeight = Math.max(
+    1,
+    Math.round(bandHeight * SOCIAL_IMAGE_TEXT_TEXT_HEIGHT_RATIO),
+  );
+  const fontfile = await socialTextFontPath();
+  const markup = `<span foreground="${SOCIAL_IMAGE_TEXT_COLOR}" weight="800">${lines
+    .map(escapePangoMarkup)
+    .join('\n')}</span>`;
+
+  const renderAtFontSize = (fontSize: number) =>
+    sharp({
+      text: {
+        text: markup,
+        font: `Inter ${fontSize}`,
+        fontfile,
+        align: 'centre',
+        rgba: true,
+        spacing: Math.max(0, Math.round(fontSize * 0.08)),
+        wrap: 'none',
+      },
+    })
+      .png({ compressionLevel: 9 })
+      .toBuffer({ resolveWithObject: true });
+
+  const minimumFontSize = 6;
+  let lowerBound = minimumFontSize;
+  let upperBound = getSocialImageTextMaxFontSize(canvasWidth, bandHeight);
+  let selectedFontSize = minimumFontSize;
+  let selected = await renderAtFontSize(minimumFontSize);
+
+  while (lowerBound <= upperBound) {
+    const candidateFontSize = Math.floor((lowerBound + upperBound) / 2);
+    const candidate = await renderAtFontSize(candidateFontSize);
+    if (candidate.info.width <= textWidth && candidate.info.height <= textHeight) {
+      selected = candidate;
+      selectedFontSize = candidateFontSize;
+      lowerBound = candidateFontSize + 1;
+    } else {
+      upperBound = candidateFontSize - 1;
+    }
+  }
+
+  return {
+    data: selected.data,
+    width: selected.info.width,
+    height: selected.info.height,
+    fontSize: selectedFontSize,
+    lines,
+    textWidth,
+    textHeight,
+  };
+}
+
+function socialImageTextGradientOverlay(
+  photoWidth: number,
+  photoHeight: number,
+  photoLeft: number,
+  photoTop: number,
+): OverlayOptions {
+  const gradientHeight = Math.max(
+    1,
+    Math.round(photoHeight * SOCIAL_IMAGE_TEXT_FADE_RATIO),
+  );
+  const pixels = Buffer.alloc(photoWidth * gradientHeight * 4);
+
+  for (let y = 0; y < gradientHeight; y++) {
+    const progress = gradientHeight === 1 ? 1 : y / (gradientHeight - 1);
+    const alpha = Math.round(255 * progress * progress);
+    for (let x = 0; x < photoWidth; x++) {
+      pixels[(y * photoWidth + x) * 4 + 3] = alpha;
+    }
+  }
+
+  return {
+    input: pixels,
+    raw: {
+      width: photoWidth,
+      height: gradientHeight,
+      channels: 4,
+    },
+    left: photoLeft,
+    top: photoTop + photoHeight - gradientHeight,
+  };
+}
+
+async function processSocialTextOverlayImage(
+  original: Buffer,
+  sourceDimensions: { width: number; height: number },
+  baseUrl: string,
+  hint: string | undefined,
+  opts: SocialImageProcessingOptions,
+): Promise<string> {
+  const target = getSocialImageTextOutputDimensions(
+    sourceDimensions.width,
+    sourceDimensions.height,
+  );
+
+  const photo = await sharp(original, {
+    failOn: 'none',
+    limitInputPixels: 50_000_000,
+  })
+    .rotate()
+    .resize({
+      width: target.photoWidth,
+      height: target.photoHeight,
+      fit: 'inside',
+      withoutEnlargement: true,
+      kernel: 'lanczos3',
+      fastShrinkOnLoad: false,
+    })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const layout = getSocialImageTextLayout(
+    photo.info.width,
+    photo.info.height,
+    MAX_OUTPUT_SIZE,
+  );
+  const canvasWidth = layout.outputWidth;
+  const canvasHeight = layout.outputHeight;
+  const renderedText = await renderSocialImageTextLayer(
+    opts.overlayText ?? '',
+    canvasWidth,
+    layout.bandHeight,
+  );
+  const textOverlay: OverlayOptions = {
+    input: renderedText.data,
+    left: Math.round((canvasWidth - renderedText.width) / 2),
+    top: layout.bandTop + Math.round((layout.bandHeight - renderedText.height) / 2),
+  };
+  const gradient = socialImageTextGradientOverlay(
+    photo.info.width,
+    photo.info.height,
+    layout.photoLeft,
+    layout.photoTop,
+  );
+
+  // Loại nội dung này luôn có logo. Logo riêng hỏng sẽ tự rơi về logo Qreview mặc định.
+  const photoLogo = await logoOverlay(
+    0,
+    photo.info.width,
+    photo.info.height,
+    1,
+    opts.logoUrl,
+    {
+      placement: 'top-right',
+      maxWidthRatio: SOCIAL_IMAGE_TEXT_LOGO_MAX_WIDTH_RATIO,
+      maxHeightRatio: SOCIAL_IMAGE_TEXT_LOGO_MAX_HEIGHT_RATIO,
+      insetRatio: 0.022,
+    },
+  );
+  if (!photoLogo) throw new Error('Không thể tải logo để chèn lên ảnh.');
+  const logo: OverlayOptions = {
+    ...photoLogo,
+    left: Number(photoLogo.left ?? 0) + layout.photoLeft,
+    top: Number(photoLogo.top ?? 0) + layout.photoTop,
+  };
+
+  const canvas = sharp({
+    create: {
+      width: canvasWidth,
+      height: canvasHeight,
+      channels: 3,
+      background: '#000000',
+    },
+  })
+    .composite([
+      {
+        input: photo.data,
+        raw: {
+          width: photo.info.width,
+          height: photo.info.height,
+          channels: photo.info.channels,
+        },
+        left: layout.photoLeft,
+        top: layout.photoTop,
+      },
+      gradient,
+      textOverlay,
+      logo,
+    ])
+    .withIccProfile('srgb');
+
+  return saveSocialImage(canvas, baseUrl, hint || 'social-image-text');
+}
+
 export async function processSocialImageUrl(
   url: string,
   req: Request,
@@ -212,6 +508,16 @@ export async function processSocialImageUrl(
   const showLogo = opts.showLogo !== false;
   const metadata = await sharp(original.buffer, { failOn: 'none' }).metadata();
   const sourceDimensions = getOrientedSourceDimensions(metadata);
+
+  if (opts.mode === SOCIAL_IMAGE_TEXT_MODE) {
+    return processSocialTextOverlayImage(
+      original.buffer,
+      sourceDimensions,
+      baseUrl,
+      hint,
+      opts,
+    );
+  }
 
   const design = getSocialImageOutputDimensions(
     sourceDimensions.width,

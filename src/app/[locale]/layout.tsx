@@ -1,5 +1,4 @@
-import { NextIntlClientProvider } from 'next-intl';
-import { getMessages } from 'next-intl/server';
+import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AppFrame } from '@/components/AppFrame';
@@ -10,6 +9,7 @@ import { getCurrentUser } from '@/lib/auth/current';
 import { isSuperadminUser } from '@/lib/auth/superadmin';
 import { getUsage } from '@/lib/ai/usage';
 import { getBrandingSafe } from '@/lib/store/branding';
+import viMessages from '@/messages/vi.json';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,26 +25,25 @@ export default async function AppLayout({
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
-  const [messages, usage, branding, isSuperadmin] = await Promise.all([
-    getMessages(),
+  const [usage, branding, isSuperadmin] = await Promise.all([
     getUsage(),
     getBrandingSafe('app-layout'),
     isSuperadminUser(user.id),
   ]);
 
   return (
-    <NextIntlClientProvider locale="vi" messages={messages}>
+    <NextIntlClientProvider locale="vi" messages={viMessages as AbstractIntlMessages}>
       <PixelScripts />
       <PageViewTracker />
       <PolarisProvider>
-          <AppFrame
-            user={{ ...user, isSuperadmin }}
-            tokenIn={usage.totals.inTokens}
-            tokenOut={usage.totals.outTokens}
-            branding={branding}
-          >
-            {children}
-          </AppFrame>
+        <AppFrame
+          user={{ ...user, isSuperadmin }}
+          tokenIn={usage.totals.inTokens}
+          tokenOut={usage.totals.outTokens}
+          branding={branding}
+        >
+          {children}
+        </AppFrame>
       </PolarisProvider>
     </NextIntlClientProvider>
   );

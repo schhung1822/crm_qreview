@@ -174,6 +174,28 @@ Gửi JSON:
   "linkUrl": "https://example.com"
 }\`
 
+### Body mẫu cho ảnh chèn chữ
+
+Loại này chỉ nhận đúng một ảnh. Ảnh đầu ra giữ trọn nội dung và tỷ lệ của ảnh gốc,
+không cắt ảnh. Hệ thống nối thêm một dải đen bên dưới, cao bằng 30% chiều cao ảnh gốc;
+một lớp chuyển mờ nhỏ phủ lên mép dưới ảnh để nối liền hai phần. Chữ màu #c9500a tự căn giữa,
+ngắt tối đa 3 dòng và tự điều chỉnh kích thước. Logo ở góc phải phía trên, rộng tối đa 12% ảnh.
+Nếu cần, hệ thống tự thêm khoảng đệm đen mà không cắt ảnh để thành phẩm đúng tỷ lệ đăng mạng xã hội.
+
+\`{
+  "platforms": ["fb", "ig"],
+  "title": "Tiêu đề bài đăng",
+  "text": "Nội dung / chú thích cần đăng",
+  "mediaType": "image",
+  "mediaUrls": ["https://example.com/image.jpg"],
+  "imageProcessing": {
+    "enabled": true,
+    "mode": "text-overlay",
+    "overlayText": "Chữ cần hiển thị trên ảnh",
+    "showLogo": true
+  }
+}\`
+
 ### Body mẫu cho video
 
 \`{

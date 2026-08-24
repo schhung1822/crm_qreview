@@ -17,8 +17,22 @@ import { useLocale } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialImageProcessingFields } from '@/components/SocialImageProcessingFields';
+import { SocialTextOverlayFields } from '@/components/SocialTextOverlayFields';
+import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
 import type { SocialProvider } from '@/lib/connection-providers';
 import type { SocialMediaType } from '@/lib/social-publishing';
+import {
+  ALL_SOCIAL_COMPOSER_TYPES,
+  composerTypeMediaType,
+  storedSocialComposerType,
+  type SocialComposerType,
+} from '@/lib/social-publishing/composer';
+import {
+  SOCIAL_IMAGE_TEXT_COMPOSER_TYPE,
+  SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MODE,
+  type SocialImageProcessingMode,
+} from '@/lib/social-publishing/image-overlay';
 import { useSearchParams } from 'next/navigation';
 
 interface SocialConnection {
@@ -71,16 +85,28 @@ const MEDIA_LABEL: Record<SocialMediaType, string> = {
   video: 'Short clip / video',
 };
 
-const ALL_MEDIA_TYPES: SocialMediaType[] = ['text', 'image', 'video'];
-
 function parseMediaUrls(value: string): string[] {
-  return Array.from(new Set(value.split(/[\n,]+/).map((url) => url.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(
+      value
+        .split(/[\n,]+/)
+        .map((url) => url.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 // Mỗi DÒNG là một link affiliate = một comment. Không tách theo dấu phẩy vì link affiliate
 // thường có dấu phẩy trong tham số tracking.
 function parseAffiliateLinks(value: string): string[] {
-  return Array.from(new Set(value.split(/\n+/).map((line) => line.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(
+      value
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 function markdownToCaption(markdown: string): string {
@@ -95,16 +121,18 @@ function markdownToCaption(markdown: string): string {
 
 export default function SocialPublishPage() {
   const locale = useLocale();
+  const imageTextCopy = useSocialImageTextCopy();
   const searchParams = useSearchParams();
   const [connections, setConnections] = useState<SocialConnection[] | null>(null);
   const [selectedConnectionIds, setSelectedConnectionIds] = useState<string[]>([]);
   const [reviewPostIds, setReviewPostIds] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [draftId, setDraftId] = useState('');
-  const [mediaType, setMediaType] = useState<SocialMediaType>('text');
+  const [composerType, setComposerType] = useState<SocialComposerType>('text');
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
+  const [imageOverlayText, setImageOverlayText] = useState('');
   const [imageProcessingEnabled, setImageProcessingEnabled] = useState(true);
   const [imageCropSquare, setImageCropSquare] = useState(true);
   const [imageScale, setImageScale] = useState(1.1);
@@ -117,7 +145,13 @@ export default function SocialPublishPage() {
   const [affiliateLinksText, setAffiliateLinksText] = useState('');
   const [privacy, setPrivacy] = useState('SELF_ONLY');
   const [publishing, setPublishing] = useState(false);
-  const [result, setResult] = useState<{ tone: 'success' | 'warning' | 'critical'; message: string; items: PublishResultItem[] } | null>(null);
+  const [result, setResult] = useState<{
+    tone: 'success' | 'warning' | 'critical';
+    message: string;
+    items: PublishResultItem[];
+  } | null>(null);
+  const mediaType = composerTypeMediaType(composerType);
+  const isImageText = composerType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE;
 
   useEffect(() => {
     Promise.all([
@@ -130,8 +164,15 @@ export default function SocialPublishPage() {
         ) as SocialConnection[];
         setConnections(social);
         setSelectedConnectionIds((current) => {
-          const existing = current.filter((id) => social.some((connection) => connection.id === id));
-          return existing.length ? existing : social.filter((connection) => connection.status === 'active').slice(0, 1).map((connection) => connection.id);
+          const existing = current.filter((id) =>
+            social.some((connection) => connection.id === id),
+          );
+          return existing.length
+            ? existing
+            : social
+                .filter((connection) => connection.status === 'active')
+                .slice(0, 1)
+                .map((connection) => connection.id);
         });
         setDrafts(draftData.articles ?? []);
       })
@@ -143,7 +184,9 @@ export default function SocialPublishPage() {
   // là API trả 404 "không tìm thấy kết nối". Lọc bỏ ngay khi đã biết danh sách kết nối thật.
   useEffect(() => {
     if (!connections) return;
-    const alive = selectedConnectionIds.filter((id) => connections.some((item) => item.id === id));
+    const alive = selectedConnectionIds.filter((id) =>
+      connections.some((item) => item.id === id),
+    );
     if (alive.length === selectedConnectionIds.length) return;
     setSelectedConnectionIds(alive);
     setResult({
@@ -158,53 +201,63 @@ export default function SocialPublishPage() {
     if (!reviewId) return;
     fetch(`/api/social-posts?id=${encodeURIComponent(reviewId)}`)
       .then((response) => response.json())
-      .then((data: { posts?: Array<{
-        id: string;
-        connectionId: string;
-        title?: string;
-        text: string;
-        mediaType: SocialMediaType;
-        mediaUrls?: string[];
-        linkUrl?: string;
-        articleSource?: string;
-        urlSource?: string;
-        affiliateLinks?: string[];
-        imageProcessing?: {
-          enabled?: boolean;
-          cropSquare?: boolean;
-          scale?: number;
-          barHeight?: number;
-          showLogo?: boolean;
-          logoUrl?: string;
-        };
-      }> }) => {
-        const rows = data.posts ?? [];
-        const first = rows[0];
-        if (!first) return;
-        setReviewPostIds(rows.map((row) => row.id));
-        setSelectedConnectionIds(rows.map((row) => row.connectionId));
-        setTitle(first.title || '');
-        setText(first.text || '');
-        setMediaType(first.mediaType);
-        setMediaUrl((first.mediaUrls ?? []).join('\n'));
-        setLinkUrl(first.linkUrl || '');
-        setArticleSource(first.articleSource || '');
-        setUrlSource(first.urlSource || '');
-        setAffiliateLinksText((first.affiliateLinks ?? []).join('\n'));
-        setImageProcessingEnabled(first.imageProcessing?.enabled !== false);
-        setImageCropSquare(first.imageProcessing?.cropSquare !== false);
-        setImageScale(first.imageProcessing?.scale ?? 1.1);
-        // Bài cũ (kiểu nền màu đã gỡ) lưu barHeight tới 320px — kẹp lại trong khoảng khung
-        // trắng hợp lệ, nếu không API sẽ từ chối khi bấm đăng lại.
-        setImageBarHeight(Math.min(80, first.imageProcessing?.barHeight ?? 10));
-        setImageShowLogo(first.imageProcessing?.showLogo !== false);
-        setImageLogoUrl(first.imageProcessing?.logoUrl ?? '');
-        setResult({
-          tone: 'warning',
-          message: 'Bài này được gửi từ API ngoài và đang chờ duyệt. Bạn có thể chỉnh sửa nội dung rồi bấm đăng.',
-          items: [],
-        });
-      })
+      .then(
+        (data: {
+          posts?: Array<{
+            id: string;
+            connectionId: string;
+            title?: string;
+            text: string;
+            mediaType: SocialMediaType;
+            mediaUrls?: string[];
+            linkUrl?: string;
+            articleSource?: string;
+            urlSource?: string;
+            affiliateLinks?: string[];
+            imageProcessing?: {
+              enabled?: boolean;
+              mode?: SocialImageProcessingMode;
+              overlayText?: string;
+              cropSquare?: boolean;
+              scale?: number;
+              barHeight?: number;
+              showLogo?: boolean;
+              logoUrl?: string;
+            };
+          }>;
+        }) => {
+          const rows = data.posts ?? [];
+          const first = rows[0];
+          if (!first) return;
+          setReviewPostIds(rows.map((row) => row.id));
+          setSelectedConnectionIds(rows.map((row) => row.connectionId));
+          setTitle(first.title || '');
+          setText(first.text || '');
+          setComposerType(
+            storedSocialComposerType(first.mediaType, first.imageProcessing?.mode),
+          );
+          setMediaUrl((first.mediaUrls ?? []).join('\n'));
+          setImageOverlayText(first.imageProcessing?.overlayText || '');
+          setLinkUrl(first.linkUrl || '');
+          setArticleSource(first.articleSource || '');
+          setUrlSource(first.urlSource || '');
+          setAffiliateLinksText((first.affiliateLinks ?? []).join('\n'));
+          setImageProcessingEnabled(first.imageProcessing?.enabled !== false);
+          setImageCropSquare(first.imageProcessing?.cropSquare !== false);
+          setImageScale(first.imageProcessing?.scale ?? 1.1);
+          // Bài cũ (kiểu nền màu đã gỡ) lưu barHeight tới 320px — kẹp lại trong khoảng khung
+          // trắng hợp lệ, nếu không API sẽ từ chối khi bấm đăng lại.
+          setImageBarHeight(Math.min(80, first.imageProcessing?.barHeight ?? 10));
+          setImageShowLogo(first.imageProcessing?.showLogo !== false);
+          setImageLogoUrl(first.imageProcessing?.logoUrl ?? '');
+          setResult({
+            tone: 'warning',
+            message:
+              'Bài này được gửi từ API ngoài và đang chờ duyệt. Bạn có thể chỉnh sửa nội dung rồi bấm đăng.',
+            items: [],
+          });
+        },
+      )
       .catch(() => {});
   }, [searchParams]);
 
@@ -219,19 +272,30 @@ export default function SocialPublishPage() {
   const mediaOptions = useMemo(() => {
     const source = selectedConnections.length ? selectedConnections : activeConnections;
     const supported = new Set<SocialMediaType>();
-    source.forEach((connection) => CAPABILITIES[connection.provider].forEach((type) => supported.add(type)));
-    return ALL_MEDIA_TYPES.filter((type) => supported.has(type));
+    source.forEach((connection) =>
+      CAPABILITIES[connection.provider].forEach((type) => supported.add(type)),
+    );
+    return ALL_SOCIAL_COMPOSER_TYPES.filter((type) =>
+      supported.has(composerTypeMediaType(type)),
+    );
   }, [activeConnections, selectedConnections]);
-  const composerOptions = useMemo(
-    () => mediaOptions.map((type) => ({ label: MEDIA_LABEL[type], value: type })),
-    [mediaOptions],
-  );
+  const composerOptions = mediaOptions.map((type) => ({
+    label:
+      type === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE ? imageTextCopy.label : MEDIA_LABEL[type],
+    value: type,
+  }));
   const unsupportedConnections = useMemo(
-    () => selectedConnections.filter((connection) => !CAPABILITIES[connection.provider].includes(mediaType)),
+    () =>
+      selectedConnections.filter(
+        (connection) => !CAPABILITIES[connection.provider].includes(mediaType),
+      ),
     [mediaType, selectedConnections],
   );
   const imageUrls = useMemo(() => parseMediaUrls(mediaUrl), [mediaUrl]);
-  const affiliateLinks = useMemo(() => parseAffiliateLinks(affiliateLinksText), [affiliateLinksText]);
+  const affiliateLinks = useMemo(
+    () => parseAffiliateLinks(affiliateLinksText),
+    [affiliateLinksText],
+  );
   const invalidAffiliateLinks = useMemo(
     () => affiliateLinks.filter((link) => !/https?:\/\/\S+/i.test(link)),
     [affiliateLinks],
@@ -242,33 +306,75 @@ export default function SocialPublishPage() {
   );
 
   useEffect(() => {
-    if (mediaOptions.length && !mediaOptions.includes(mediaType)) setMediaType(mediaOptions[0]);
-  }, [mediaOptions, mediaType]);
+    if (mediaOptions.length && !mediaOptions.includes(composerType))
+      setComposerType(mediaOptions[0]);
+  }, [composerType, mediaOptions]);
 
   function changeComposerType(value: string) {
-    setMediaType(value as SocialMediaType);
+    const nextType = value as SocialComposerType;
+    setComposerType(nextType);
+    if (
+      nextType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE &&
+      !imageOverlayText.trim() &&
+      title.trim()
+    ) {
+      setImageOverlayText(
+        Array.from(title.trim()).slice(0, SOCIAL_IMAGE_TEXT_MAX_LENGTH).join(''),
+      );
+    }
     setResult(null);
   }
 
   const canPublish = useMemo(() => {
     if (!selectedConnections.length || !text.trim() || publishing) return false;
-    if (selectedConnections.some((connection) => connection.status !== 'active')) return false;
+    if (selectedConnections.some((connection) => connection.status !== 'active'))
+      return false;
     if (unsupportedConnections.length > 0) return false;
-    if (mediaType === 'image' && (imageUrls.length === 0 || imageUrls.some((url) => !/^https?:\/\//i.test(url)))) return false;
+    if (
+      mediaType === 'image' &&
+      (imageUrls.length === 0 || imageUrls.some((url) => !/^https?:\/\//i.test(url)))
+    )
+      return false;
+    if (
+      isImageText &&
+      (imageUrls.length !== 1 ||
+        !imageOverlayText.trim() ||
+        Array.from(imageOverlayText.trim()).length > SOCIAL_IMAGE_TEXT_MAX_LENGTH)
+    )
+      return false;
     if (mediaType === 'video' && !/^https?:\/\//i.test(mediaUrl.trim())) return false;
     if (linkUrl && !/^https?:\/\//i.test(linkUrl.trim())) return false;
     if (urlSource && !/^https?:\/\//i.test(urlSource.trim())) return false;
     if (invalidAffiliateLinks.length > 0) return false;
     return true;
-  }, [selectedConnections, text, publishing, unsupportedConnections, mediaType, imageUrls, mediaUrl, linkUrl, urlSource, invalidAffiliateLinks]);
+  }, [
+    selectedConnections,
+    text,
+    publishing,
+    unsupportedConnections,
+    mediaType,
+    imageUrls,
+    isImageText,
+    imageOverlayText,
+    mediaUrl,
+    linkUrl,
+    urlSource,
+    invalidAffiliateLinks,
+  ]);
 
   function toggleConnection(id: string, checked: boolean) {
-    setSelectedConnectionIds((current) => checked ? [...current, id] : current.filter((item) => item !== id));
+    setSelectedConnectionIds((current) =>
+      checked ? [...current, id] : current.filter((item) => item !== id),
+    );
     setResult(null);
   }
 
   function selectCompatibleConnections() {
-    setSelectedConnectionIds(activeConnections.filter((connection) => CAPABILITIES[connection.provider].includes(mediaType)).map((connection) => connection.id));
+    setSelectedConnectionIds(
+      activeConnections
+        .filter((connection) => CAPABILITIES[connection.provider].includes(mediaType))
+        .map((connection) => connection.id),
+    );
     setResult(null);
   }
 
@@ -283,7 +389,12 @@ export default function SocialPublishPage() {
     setText(markdownToCaption(article.markdown || ''));
     if (article.coverImageUrl && /^https?:\/\//i.test(article.coverImageUrl)) {
       setMediaUrl(article.coverImageUrl);
-      if (mediaOptions.includes('image')) setMediaType('image');
+      if (
+        composerType !== SOCIAL_IMAGE_TEXT_COMPOSER_TYPE &&
+        mediaOptions.includes('image')
+      ) {
+        setComposerType('image');
+      }
     }
   }
 
@@ -300,33 +411,53 @@ export default function SocialPublishPage() {
           title: title.trim() || undefined,
           text: text.trim(),
           mediaType,
-          mediaUrl: mediaType === 'video' ? mediaUrl.trim() : mediaType === 'image' ? imageUrls[0] : undefined,
+          mediaUrl:
+            mediaType === 'video'
+              ? mediaUrl.trim()
+              : mediaType === 'image'
+                ? imageUrls[0]
+                : undefined,
           mediaUrls: mediaType === 'image' ? imageUrls : undefined,
           reviewPostIds: reviewPostIds.length ? reviewPostIds : undefined,
-          imageProcessing: mediaType === 'image' ? {
-            enabled: imageProcessingEnabled,
-            cropSquare: imageCropSquare,
-            scale: imageScale,
-            barHeight: imageBarHeight,
-            showLogo: imageShowLogo,
-            logoUrl: imageLogoUrl.trim() || undefined,
-          } : undefined,
+          imageProcessing:
+            mediaType === 'image'
+              ? {
+                  enabled: isImageText ? true : imageProcessingEnabled,
+                  mode: isImageText ? SOCIAL_IMAGE_TEXT_MODE : 'standard',
+                  overlayText: isImageText ? imageOverlayText.trim() : undefined,
+                  cropSquare: isImageText ? false : imageCropSquare,
+                  scale: isImageText ? undefined : imageScale,
+                  barHeight: isImageText ? undefined : imageBarHeight,
+                  showLogo: isImageText ? true : imageShowLogo,
+                  logoUrl: imageLogoUrl.trim() || undefined,
+                }
+              : undefined,
           // Lưu link bài gốc cho mọi loại nội dung (nền tảng chỉ đính kèm với bài chỉ có chữ).
           linkUrl: linkUrl.trim() || undefined,
           articleSource: articleSource.trim() || undefined,
           urlSource: urlSource.trim() || undefined,
           affiliateLinks: affiliateLinks.length ? affiliateLinks : undefined,
-          privacy: selectedConnections.some((connection) => connection.provider === 'tiktok') ? privacy : undefined,
+          privacy: selectedConnections.some(
+            (connection) => connection.provider === 'tiktok',
+          )
+            ? privacy
+            : undefined,
         }),
       });
       const data = await response.json().catch(() => ({}));
       const items = (data.results ?? []) as PublishResultItem[];
       if (!response.ok) {
-        setResult({ tone: 'critical', message: data.error || 'Không thể đăng nội dung', items });
+        setResult({
+          tone: 'critical',
+          message: data.error || 'Không thể đăng nội dung',
+          items,
+        });
         return;
       }
       const failed = items.filter((item) => !item.ok).length;
-      const processing = items.filter((item) => item.ok && item.result?.status === 'processing').length;
+      const processing = items.filter(
+        (item) => item.ok && item.result?.status === 'processing',
+      ).length;
       setResult({
         tone: failed ? 'warning' : 'success',
         message: failed
@@ -342,23 +473,39 @@ export default function SocialPublishPage() {
   }
 
   const noConnections = connections !== null && connections.length === 0;
-  const unsupportedNames = unsupportedConnections.map((connection) => PLATFORM_NAMES[connection.provider]).join(', ');
+  const unsupportedNames = unsupportedConnections
+    .map((connection) => PLATFORM_NAMES[connection.provider])
+    .join(', ');
+  const selectedComposerLabel =
+    composerType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE
+      ? imageTextCopy.label
+      : MEDIA_LABEL[composerType];
 
   return (
-    <Page title="Đăng mạng xã hội" subtitle="Xuất bản bài viết, hình ảnh và short clip tới một hoặc nhiều tài khoản đã kết nối">
+    <Page
+      title="Đăng mạng xã hội"
+      subtitle="Xuất bản bài viết, hình ảnh và short clip tới một hoặc nhiều tài khoản đã kết nối"
+    >
       <BlockStack gap="400">
         <Banner tone="info">
-          Ảnh và video cần URL HTTPS công khai để nền tảng tải được. YouTube chỉ hỗ trợ video; Instagram và TikTok không hỗ trợ bài chỉ có chữ qua API.
+          Ảnh và video cần URL HTTPS công khai để nền tảng tải được. YouTube chỉ hỗ trợ
+          video; Instagram và TikTok không hỗ trợ bài chỉ có chữ qua API.
         </Banner>
 
         {noConnections ? (
-          <Banner tone="warning" action={{ content: 'Thêm kết nối', url: `/${locale}/settings` }}>
-            Chưa có kết nối mạng xã hội. Hãy thêm Facebook, Instagram, TikTok, Threads hoặc YouTube trước.
+          <Banner
+            tone="warning"
+            action={{ content: 'Thêm kết nối', url: `/${locale}/settings` }}
+          >
+            Chưa có kết nối mạng xã hội. Hãy thêm Facebook, Instagram, TikTok, Threads
+            hoặc YouTube trước.
           </Banner>
         ) : null}
         {unsupportedConnections.length ? (
           <Banner tone="warning">
-            Loại nội dung {MEDIA_LABEL[mediaType].toLowerCase()} chưa được hỗ trợ bởi: {unsupportedNames}. Bỏ chọn các kênh này hoặc đổi loại nội dung trước khi đăng.
+            Loại nội dung {selectedComposerLabel.toLowerCase()} chưa được hỗ trợ bởi:{' '}
+            {unsupportedNames}. Bỏ chọn các kênh này hoặc đổi loại nội dung trước khi
+            đăng.
           </Banner>
         ) : null}
         {result ? (
@@ -370,7 +517,13 @@ export default function SocialPublishPage() {
                   <InlineStack gap="200" blockAlign="center">
                     <ProviderLogo id={item.provider} size={22} />
                     <Text as="span" variant="bodySm">
-                      {item.label} · {item.ok ? item.result?.message || (item.result?.status === 'processing' ? 'Đang xử lý' : 'Đã đăng') : item.error}
+                      {item.label} ·{' '}
+                      {item.ok
+                        ? item.result?.message ||
+                          (item.result?.status === 'processing'
+                            ? 'Đang xử lý'
+                            : 'Đã đăng')
+                        : item.error}
                     </Text>
                     {item.result?.url ? (
                       <a href={item.result.url} target="_blank" rel="noreferrer">
@@ -379,9 +532,19 @@ export default function SocialPublishPage() {
                     ) : null}
                   </InlineStack>
                   {item.result?.affiliateComments ? (
-                    <Text as="span" variant="bodySm" tone={item.result.affiliateComments.errors.length ? 'critical' : 'subdued'}>
+                    <Text
+                      as="span"
+                      variant="bodySm"
+                      tone={
+                        item.result.affiliateComments.errors.length
+                          ? 'critical'
+                          : 'subdued'
+                      }
+                    >
                       {`Comment affiliate: ${item.result.affiliateComments.posted}/${item.result.affiliateComments.total}`}
-                      {item.result.affiliateComments.errors.length ? ` · ${item.result.affiliateComments.errors.join(' · ')}` : ''}
+                      {item.result.affiliateComments.errors.length
+                        ? ` · ${item.result.affiliateComments.errors.join(' · ')}`
+                        : ''}
                     </Text>
                   ) : null}
                 </BlockStack>
@@ -393,14 +556,28 @@ export default function SocialPublishPage() {
         <InlineGrid columns={{ xs: 1, md: '2fr 1fr' }} gap="400">
           <Card>
             <BlockStack gap="400">
-              <Text as="h2" variant="headingSm">Nội dung</Text>
+              <Text as="h2" variant="headingSm">
+                Nội dung
+              </Text>
               <Select
                 label="Nạp từ bài viết đã lưu"
-                options={[{ label: 'Không chọn bài viết', value: '' }, ...drafts.map((draft) => ({ label: draft.title || '(Không tiêu đề)', value: draft.id }))]}
+                options={[
+                  { label: 'Không chọn bài viết', value: '' },
+                  ...drafts.map((draft) => ({
+                    label: draft.title || '(Không tiêu đề)',
+                    value: draft.id,
+                  })),
+                ]}
                 value={draftId}
                 onChange={(value) => void loadDraft(value)}
               />
-              <TextField label="Tiêu đề" value={title} onChange={setTitle} autoComplete="off" helpText="Bắt buộc đối với YouTube; tùy chọn ở nền tảng khác." />
+              <TextField
+                label="Tiêu đề"
+                value={title}
+                onChange={setTitle}
+                autoComplete="off"
+                helpText="Bắt buộc đối với YouTube; tùy chọn ở nền tảng khác."
+              />
               <TextField
                 label="Nguồn bài viết (tùy chọn)"
                 value={articleSource}
@@ -419,7 +596,18 @@ export default function SocialPublishPage() {
                 placeholder="https://example.com/bai-tham-khao"
                 helpText="Link bài tham khảo để mở lại khi cần. Chỉ lưu nội bộ, không gửi lên mạng xã hội."
               />
-              <TextField label="Nội dung / chú thích" value={text} onChange={setText} multiline={10} autoComplete="off" showCharacterCount maxLength={10_000} />
+              <TextField
+                label={
+                  isImageText ? imageTextCopy.postCaptionLabel : 'Nội dung / chú thích'
+                }
+                value={text}
+                onChange={setText}
+                multiline={10}
+                autoComplete="off"
+                showCharacterCount
+                maxLength={10_000}
+                helpText={isImageText ? imageTextCopy.postCaptionHelp : undefined}
+              />
               <TextField
                 label="Link affiliate (tùy chọn)"
                 value={affiliateLinksText}
@@ -427,7 +615,11 @@ export default function SocialPublishPage() {
                 multiline={4}
                 autoComplete="off"
                 placeholder={'https://shopee.vn/abc\nhttps://tiki.vn/xyz'}
-                error={invalidAffiliateLinks.length ? `Dòng không chứa URL http(s): ${invalidAffiliateLinks.join(', ')}` : undefined}
+                error={
+                  invalidAffiliateLinks.length
+                    ? `Dòng không chứa URL http(s): ${invalidAffiliateLinks.join(', ')}`
+                    : undefined
+                }
                 helpText={
                   affiliateLinks.length && !hasFacebook
                     ? 'Chưa chọn kênh Facebook nào nên các link này sẽ không được đăng. Mỗi dòng một link — mỗi link thành một comment riêng dưới bài Facebook.'
@@ -436,16 +628,33 @@ export default function SocialPublishPage() {
               />
               {mediaType !== 'text' ? (
                 <TextField
-                  label={`URL ${mediaType === 'image' ? 'hình ảnh' : 'short clip / video'} công khai`}
+                  label={
+                    isImageText
+                      ? imageTextCopy.imageUrlLabel
+                      : `URL ${mediaType === 'image' ? 'hình ảnh' : 'short clip / video'} công khai`
+                  }
                   value={mediaUrl}
                   onChange={setMediaUrl}
                   type="url"
-                  multiline={mediaType === 'image' ? 5 : false}
+                  multiline={mediaType === 'image' && !isImageText ? 5 : false}
                   autoComplete="off"
-                  placeholder={mediaType === 'image' ? 'https://example.com/image.jpg' : 'https://example.com/video.mp4'}
-                  helpText={mediaType === 'image'
-                    ? 'Có thể nhập nhiều ảnh, mỗi dòng một URL. Nếu tắt xử lý ảnh, hệ thống sẽ dùng nguyên URL đã dán và không lưu ảnh về máy chủ.'
-                    : undefined}
+                  placeholder={
+                    mediaType === 'image'
+                      ? 'https://example.com/image.jpg'
+                      : 'https://example.com/video.mp4'
+                  }
+                  error={
+                    isImageText && imageUrls.length > 1
+                      ? imageTextCopy.oneImageError
+                      : undefined
+                  }
+                  helpText={
+                    mediaType === 'image'
+                      ? isImageText
+                        ? imageTextCopy.oneImageHelp
+                        : 'Có thể nhập nhiều ảnh, mỗi dòng một URL. Nếu tắt xử lý ảnh, hệ thống sẽ dùng nguyên URL đã dán và không lưu ảnh về máy chủ.'
+                      : undefined
+                  }
                 />
               ) : null}
               <TextField
@@ -461,10 +670,12 @@ export default function SocialPublishPage() {
                     : 'Bài ảnh/video không đính kèm link lên nền tảng; link chỉ được lưu để tra cứu.'
                 }
               />
-              {mediaType === 'image' ? (
+              {composerType === 'image' ? (
                 <Card>
                   <BlockStack gap="300">
-                    <Text as="h3" variant="headingSm">Xử lý ảnh trước khi đăng</Text>
+                    <Text as="h3" variant="headingSm">
+                      Xử lý ảnh trước khi đăng
+                    </Text>
                     <SocialImageProcessingFields
                       enabled={imageProcessingEnabled}
                       cropSquare={imageCropSquare}
@@ -482,6 +693,22 @@ export default function SocialPublishPage() {
                   </BlockStack>
                 </Card>
               ) : null}
+              {isImageText ? (
+                <Card>
+                  <BlockStack gap="300">
+                    <Text as="h3" variant="headingSm">
+                      {imageTextCopy.designTitle}
+                    </Text>
+                    <SocialTextOverlayFields
+                      imageUrl={imageUrls[0] || ''}
+                      overlayText={imageOverlayText}
+                      logoUrl={imageLogoUrl}
+                      onOverlayTextChange={setImageOverlayText}
+                      onLogoUrlChange={setImageLogoUrl}
+                    />
+                  </BlockStack>
+                </Card>
+              ) : null}
             </BlockStack>
           </Card>
 
@@ -489,21 +716,32 @@ export default function SocialPublishPage() {
             <Card>
               <BlockStack gap="300">
                 <InlineStack align="space-between" blockAlign="center">
-                  <Text as="h2" variant="headingSm">Nơi đăng</Text>
-                  <Button size="slim" onClick={selectCompatibleConnections} disabled={!activeConnections.length}>
+                  <Text as="h2" variant="headingSm">
+                    Nơi đăng
+                  </Text>
+                  <Button
+                    size="slim"
+                    onClick={selectCompatibleConnections}
+                    disabled={!activeConnections.length}
+                  >
                     Chọn kênh phù hợp
                   </Button>
                 </InlineStack>
                 <Select
                   label="Loại nội dung"
                   options={composerOptions}
-                  value={mediaType}
+                  value={composerType}
                   onChange={changeComposerType}
                   disabled={!activeConnections.length}
                 />
                 <BlockStack gap="200">
                   {(connections ?? []).map((connection) => (
-                    <InlineStack key={connection.id} gap="200" blockAlign="center" wrap={false}>
+                    <InlineStack
+                      key={connection.id}
+                      gap="200"
+                      blockAlign="center"
+                      wrap={false}
+                    >
                       <Checkbox
                         label={`${connection.label} · ${PLATFORM_NAMES[connection.provider]}`}
                         checked={selectedConnectionIds.includes(connection.id)}
@@ -514,7 +752,9 @@ export default function SocialPublishPage() {
                     </InlineStack>
                   ))}
                 </BlockStack>
-                {selectedConnections.some((connection) => connection.provider === 'tiktok') ? (
+                {selectedConnections.some(
+                  (connection) => connection.provider === 'tiktok',
+                ) ? (
                   <Select
                     label="Quyền riêng tư TikTok"
                     options={[
@@ -529,8 +769,16 @@ export default function SocialPublishPage() {
                 ) : null}
               </BlockStack>
             </Card>
-            <Button variant="primary" size="large" fullWidth loading={publishing} disabled={!canPublish} onClick={() => void publish()}>
-              Đăng ngay {selectedConnections.length ? `(${selectedConnections.length} kênh)` : ''}
+            <Button
+              variant="primary"
+              size="large"
+              fullWidth
+              loading={publishing}
+              disabled={!canPublish}
+              onClick={() => void publish()}
+            >
+              Đăng ngay{' '}
+              {selectedConnections.length ? `(${selectedConnections.length} kênh)` : ''}
             </Button>
           </BlockStack>
         </InlineGrid>

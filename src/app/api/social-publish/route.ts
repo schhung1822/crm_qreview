@@ -4,6 +4,11 @@ import { guard } from '@/lib/auth/current';
 import { runWithBiz } from '@/lib/biz/context';
 import { isSocialProvider, type SocialProvider } from '@/lib/connection-providers';
 import { assertPublicUrl } from '@/lib/security/ssrf';
+import {
+  SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MODE,
+  validateSocialImageTextInput,
+} from '@/lib/social-publishing/image-overlay';
 import { processSocialImageUrls } from '@/lib/social-publishing/image-processing';
 import { graphPermissionMessage, publishSocial } from '@/lib/social-publishing';
 import { getConnectionCreds, setConnectionStatus } from '@/lib/store/connections';
@@ -41,13 +46,11 @@ const Schema = z.object({
   imageProcessing: z
     .object({
       enabled: z.boolean().optional(),
+      mode: z.enum(['standard', SOCIAL_IMAGE_TEXT_MODE]).optional(),
+      overlayText: z.string().trim().min(1).max(SOCIAL_IMAGE_TEXT_MAX_LENGTH).optional(),
       cropSquare: z.boolean().optional(),
       scale: z.number().min(1).max(1.5).optional(),
-      barHeight: z
-        .number()
-        .min(0)
-        .max(80, 'Độ dày khung phải từ 0 đến 80px')
-        .optional(),
+      barHeight: z.number().min(0).max(80, 'Độ dày khung phải từ 0 đến 80px').optional(),
       showLogo: z.boolean().optional(),
       logoUrl: z.string().max(4000).optional(),
     })
@@ -139,6 +142,23 @@ export async function POST(req: Request) {
       : parsed.data.mediaType === 'video' && parsed.data.mediaUrl
         ? [parsed.data.mediaUrl.trim()]
         : [];
+  const imageTextValidationError = validateSocialImageTextInput({
+    mediaType: parsed.data.mediaType,
+    mediaUrls: originalMediaUrls,
+    imageProcessing: parsed.data.imageProcessing,
+  });
+  if (imageTextValidationError) {
+    const messages = {
+      'media-type': 'Ảnh chèn chữ phải dùng loại nội dung hình ảnh',
+      'image-count': 'Ảnh chèn chữ chỉ hỗ trợ đúng một ảnh',
+      'text-required': 'Vui lòng nhập chữ hiển thị trên ảnh',
+      'processing-disabled': 'Không thể tắt xử lý đối với loại Ảnh chèn chữ',
+    } as const;
+    return NextResponse.json(
+      { error: messages[imageTextValidationError] },
+      { status: 400 },
+    );
+  }
   const publishInput = { ...parsed.data, affiliateLinks };
   if (parsed.data.mediaType === 'image') {
     const rawImageUrls = originalMediaUrls;

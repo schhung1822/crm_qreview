@@ -14,8 +14,21 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialImageProcessingFields } from '@/components/SocialImageProcessingFields';
+import { SocialTextOverlayFields } from '@/components/SocialTextOverlayFields';
+import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
 import type { SocialProvider } from '@/lib/connection-providers';
 import type { SocialMediaType } from '@/lib/social-publishing';
+import {
+  ALL_SOCIAL_COMPOSER_TYPES,
+  composerTypeMediaType,
+  storedSocialComposerType,
+  type SocialComposerType,
+} from '@/lib/social-publishing/composer';
+import {
+  SOCIAL_IMAGE_TEXT_COMPOSER_TYPE,
+  SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MODE,
+} from '@/lib/social-publishing/image-overlay';
 import type { SocialPostRecord } from '@/lib/store/social-posts';
 
 interface SocialConnection {
@@ -55,47 +68,82 @@ const MEDIA_LABEL: Record<SocialMediaType, string> = {
 };
 
 function parseMediaUrls(value: string): string[] {
-  return Array.from(new Set(value.split(/[\n,]+/).map((url) => url.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(
+      value
+        .split(/[\n,]+/)
+        .map((url) => url.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 // Mỗi DÒNG là một link affiliate = một comment (link affiliate hay có dấu phẩy trong tracking).
 function parseAffiliateLinks(value: string): string[] {
-  return Array.from(new Set(value.split(/\n+/).map((line) => line.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(
+      value
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
+  const imageTextCopy = useSocialImageTextCopy();
   const post = posts[0];
-  const initialMediaUrls = post.originalMediaUrls?.length ? post.originalMediaUrls : post.mediaUrls;
+  const initialMediaUrls = post.originalMediaUrls?.length
+    ? post.originalMediaUrls
+    : post.mediaUrls;
   const [connections, setConnections] = useState<SocialConnection[] | null>(null);
-  const [selectedConnectionIds, setSelectedConnectionIds] = useState(() => posts.map((item) => item.connectionId));
-  const [mediaType, setMediaType] = useState<SocialMediaType>(post.mediaType);
+  const [selectedConnectionIds, setSelectedConnectionIds] = useState(() =>
+    posts.map((item) => item.connectionId),
+  );
+  const [composerType, setComposerType] = useState<SocialComposerType>(() =>
+    storedSocialComposerType(post.mediaType, post.imageProcessing?.mode),
+  );
   const [title, setTitle] = useState(post.title || '');
   const [text, setText] = useState(post.text || '');
   const [mediaUrl, setMediaUrl] = useState(initialMediaUrls.join('\n'));
+  const [imageOverlayText, setImageOverlayText] = useState(
+    post.imageProcessing?.overlayText || '',
+  );
   const [linkUrl, setLinkUrl] = useState(post.linkUrl || '');
   const [articleSource, setArticleSource] = useState(post.articleSource || '');
   const [urlSource, setUrlSource] = useState(post.urlSource || '');
-  const [affiliateLinksText, setAffiliateLinksText] = useState((post.affiliateLinks ?? []).join('\n'));
+  const [affiliateLinksText, setAffiliateLinksText] = useState(
+    (post.affiliateLinks ?? []).join('\n'),
+  );
   const [privacy, setPrivacy] = useState('SELF_ONLY');
-  const [imageProcessingEnabled, setImageProcessingEnabled] = useState(post.imageProcessing?.enabled !== false);
-  const [imageCropSquare, setImageCropSquare] = useState(post.imageProcessing?.cropSquare !== false);
+  const [imageProcessingEnabled, setImageProcessingEnabled] = useState(
+    post.imageProcessing?.enabled !== false,
+  );
+  const [imageCropSquare, setImageCropSquare] = useState(
+    post.imageProcessing?.cropSquare !== false,
+  );
   const [imageScale, setImageScale] = useState(post.imageProcessing?.scale ?? 1.1);
   // Bài cũ (kiểu nền màu đã gỡ) lưu barHeight tới 320px — kẹp lại trong khoảng khung trắng
   // hợp lệ, nếu không API sẽ từ chối khi bấm đăng lại.
   const [imageBarHeight, setImageBarHeight] = useState(
     Math.min(80, post.imageProcessing?.barHeight ?? 10),
   );
-  const [imageShowLogo, setImageShowLogo] = useState(post.imageProcessing?.showLogo !== false);
+  const [imageShowLogo, setImageShowLogo] = useState(
+    post.imageProcessing?.showLogo !== false,
+  );
   const [imageLogoUrl, setImageLogoUrl] = useState(post.imageProcessing?.logoUrl ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [staleNotice, setStaleNotice] = useState('');
+  const mediaType = composerTypeMediaType(composerType);
+  const isImageText = composerType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE;
 
   useEffect(() => {
     fetch('/api/connections')
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'Không thể tải danh sách kết nối');
+        if (!response.ok)
+          throw new Error(data.error || 'Không thể tải danh sách kết nối');
         return (data.connections ?? []).filter(
           (connection: SocialConnection) => connection.kind === 'social',
         ) as SocialConnection[];
@@ -119,7 +167,9 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
       })
       .catch((reason: unknown) => {
         setConnections([]);
-        setError(reason instanceof Error ? reason.message : 'Không thể tải danh sách kết nối');
+        setError(
+          reason instanceof Error ? reason.message : 'Không thể tải danh sách kết nối',
+        );
       });
   }, []);
 
@@ -128,38 +178,89 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
     [connections, selectedConnectionIds],
   );
   const mediaUrls = useMemo(() => parseMediaUrls(mediaUrl), [mediaUrl]);
-  const affiliateLinks = useMemo(() => parseAffiliateLinks(affiliateLinksText), [affiliateLinksText]);
+  const affiliateLinks = useMemo(
+    () => parseAffiliateLinks(affiliateLinksText),
+    [affiliateLinksText],
+  );
   const invalidAffiliateLinks = useMemo(
     () => affiliateLinks.filter((link) => !/https?:\/\/\S+/i.test(link)),
     [affiliateLinks],
   );
   const unsupportedConnections = useMemo(
-    () => selectedConnections.filter((connection) => !CAPABILITIES[connection.provider].includes(mediaType)),
+    () =>
+      selectedConnections.filter(
+        (connection) => !CAPABILITIES[connection.provider].includes(mediaType),
+      ),
     [mediaType, selectedConnections],
   );
-  const hasTikTok = selectedConnections.some((connection) => connection.provider === 'tiktok');
+  const hasTikTok = selectedConnections.some(
+    (connection) => connection.provider === 'tiktok',
+  );
+  const selectedComposerLabel =
+    composerType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE
+      ? imageTextCopy.label
+      : MEDIA_LABEL[composerType];
 
   function changeComposerType(value: string) {
-    setMediaType(value as SocialMediaType);
+    const nextType = value as SocialComposerType;
+    setComposerType(nextType);
+    if (
+      nextType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE &&
+      !imageOverlayText.trim() &&
+      title.trim()
+    ) {
+      setImageOverlayText(
+        Array.from(title.trim()).slice(0, SOCIAL_IMAGE_TEXT_MAX_LENGTH).join(''),
+      );
+    }
     setError('');
   }
 
   const canPublish = useMemo(() => {
-    if (connections === null || !selectedConnections.length || !text.trim() || busy) return false;
-    if (selectedConnections.some((connection) => connection.status !== 'active')) return false;
+    if (connections === null || !selectedConnections.length || !text.trim() || busy)
+      return false;
+    if (selectedConnections.some((connection) => connection.status !== 'active'))
+      return false;
     if (unsupportedConnections.length) return false;
-    if (mediaType === 'image' && (!mediaUrls.length || mediaUrls.some((url) => !/^https?:\/\//i.test(url)))) return false;
+    if (
+      mediaType === 'image' &&
+      (!mediaUrls.length || mediaUrls.some((url) => !/^https?:\/\//i.test(url)))
+    )
+      return false;
+    if (
+      isImageText &&
+      (mediaUrls.length !== 1 ||
+        !imageOverlayText.trim() ||
+        Array.from(imageOverlayText.trim()).length > SOCIAL_IMAGE_TEXT_MAX_LENGTH)
+    )
+      return false;
     if (mediaType === 'video' && !/^https?:\/\//i.test(mediaUrl.trim())) return false;
     // Link bài gốc nay lưu cho mọi loại nội dung → phải hợp lệ ở mọi loại (API cũng chặn).
     if (linkUrl.trim() && !/^https?:\/\//i.test(linkUrl.trim())) return false;
     if (urlSource.trim() && !/^https?:\/\//i.test(urlSource.trim())) return false;
     if (invalidAffiliateLinks.length) return false;
     return true;
-  }, [busy, connections, invalidAffiliateLinks, linkUrl, mediaType, mediaUrl, mediaUrls, selectedConnections, text, unsupportedConnections, urlSource]);
+  }, [
+    busy,
+    connections,
+    invalidAffiliateLinks,
+    linkUrl,
+    mediaType,
+    mediaUrl,
+    mediaUrls,
+    isImageText,
+    imageOverlayText,
+    selectedConnections,
+    text,
+    unsupportedConnections,
+    urlSource,
+  ]);
 
   function toggleConnection(id: string, checked: boolean) {
     setSelectedConnectionIds((current) =>
-      checked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id),
+      checked
+        ? Array.from(new Set([...current, id]))
+        : current.filter((item) => item !== id),
     );
     setError('');
   }
@@ -178,7 +279,12 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
           title: title.trim() || undefined,
           text: text.trim(),
           mediaType,
-          mediaUrl: mediaType === 'video' ? mediaUrl.trim() : mediaType === 'image' ? mediaUrls[0] : undefined,
+          mediaUrl:
+            mediaType === 'video'
+              ? mediaUrl.trim()
+              : mediaType === 'image'
+                ? mediaUrls[0]
+                : undefined,
           mediaUrls: mediaType === 'image' ? mediaUrls : undefined,
           // Lưu link bài gốc cho mọi loại nội dung (nền tảng chỉ đính kèm với bài chỉ có chữ).
           linkUrl: linkUrl.trim() || undefined,
@@ -189,11 +295,13 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
           imageProcessing:
             mediaType === 'image'
               ? {
-                  enabled: imageProcessingEnabled,
-                  cropSquare: imageCropSquare,
-                  scale: imageScale,
-                  barHeight: imageBarHeight,
-                  showLogo: imageShowLogo,
+                  enabled: isImageText ? true : imageProcessingEnabled,
+                  mode: isImageText ? SOCIAL_IMAGE_TEXT_MODE : 'standard',
+                  overlayText: isImageText ? imageOverlayText.trim() : undefined,
+                  cropSquare: isImageText ? false : imageCropSquare,
+                  scale: isImageText ? undefined : imageScale,
+                  barHeight: isImageText ? undefined : imageBarHeight,
+                  showLogo: isImageText ? true : imageShowLogo,
                   logoUrl: imageLogoUrl.trim() || undefined,
                 }
               : undefined,
@@ -239,18 +347,28 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
         <BlockStack gap="400">
           {error ? <Banner tone="critical">{error}</Banner> : null}
           {staleNotice ? (
-            <Banner tone="warning" onDismiss={() => setStaleNotice('')}>{staleNotice}</Banner>
+            <Banner tone="warning" onDismiss={() => setStaleNotice('')}>
+              {staleNotice}
+            </Banner>
           ) : null}
           {unsupportedConnections.length ? (
             <Banner tone="warning">
-              {MEDIA_LABEL[mediaType]} chưa được hỗ trợ bởi:{' '}
-              {unsupportedConnections.map((connection) => PLATFORM_NAMES[connection.provider]).join(', ')}.
+              {selectedComposerLabel} chưa được hỗ trợ bởi:{' '}
+              {unsupportedConnections
+                .map((connection) => PLATFORM_NAMES[connection.provider])
+                .join(', ')}
+              .
             </Banner>
           ) : null}
 
           <InlineGrid columns={{ xs: 1, md: '2fr 1fr' }} gap="400">
             <BlockStack gap="300">
-              <TextField label="Tiêu đề" value={title} onChange={setTitle} autoComplete="off" />
+              <TextField
+                label="Tiêu đề"
+                value={title}
+                onChange={setTitle}
+                autoComplete="off"
+              />
               <TextField
                 label="Nguồn bài viết (tùy chọn)"
                 value={articleSource}
@@ -270,23 +388,43 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
                 helpText="Link bài tham khảo để mở lại khi cần. Chỉ lưu nội bộ, không gửi lên mạng xã hội."
               />
               <TextField
-                label="Nội dung / chú thích"
+                label={
+                  isImageText ? imageTextCopy.postCaptionLabel : 'Nội dung / chú thích'
+                }
                 value={text}
                 onChange={setText}
                 multiline={8}
                 autoComplete="off"
                 showCharacterCount
                 maxLength={10_000}
+                helpText={isImageText ? imageTextCopy.postCaptionHelp : undefined}
               />
               {mediaType === 'image' || mediaType === 'video' ? (
                 <TextField
-                  label={mediaType === 'image' ? 'URL hình ảnh công khai' : 'URL video công khai'}
+                  label={
+                    isImageText
+                      ? imageTextCopy.imageUrlLabel
+                      : mediaType === 'image'
+                        ? 'URL hình ảnh công khai'
+                        : 'URL video công khai'
+                  }
                   value={mediaUrl}
                   onChange={setMediaUrl}
                   type="url"
-                  multiline={mediaType === 'image' ? 5 : false}
+                  multiline={mediaType === 'image' && !isImageText ? 5 : false}
                   autoComplete="off"
-                  helpText={mediaType === 'image' ? 'Có thể nhập nhiều ảnh, mỗi dòng một URL.' : undefined}
+                  error={
+                    isImageText && mediaUrls.length > 1
+                      ? imageTextCopy.oneImageError
+                      : undefined
+                  }
+                  helpText={
+                    mediaType === 'image'
+                      ? isImageText
+                        ? imageTextCopy.oneImageHelp
+                        : 'Có thể nhập nhiều ảnh, mỗi dòng một URL.'
+                      : undefined
+                  }
                 />
               ) : null}
 
@@ -311,13 +449,19 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
                 multiline={4}
                 autoComplete="off"
                 placeholder={'https://shopee.vn/abc\nhttps://tiki.vn/xyz'}
-                error={invalidAffiliateLinks.length ? `Dòng không chứa URL http(s): ${invalidAffiliateLinks.join(', ')}` : undefined}
+                error={
+                  invalidAffiliateLinks.length
+                    ? `Dòng không chứa URL http(s): ${invalidAffiliateLinks.join(', ')}`
+                    : undefined
+                }
                 helpText="Mỗi dòng một link — mỗi link sẽ thành một comment riêng dưới bài Facebook. Các nền tảng khác bỏ qua."
               />
 
-              {mediaType === 'image' ? (
+              {composerType === 'image' ? (
                 <BlockStack gap="300">
-                  <Text as="h3" variant="headingSm">Xử lý ảnh trước khi đăng</Text>
+                  <Text as="h3" variant="headingSm">
+                    Xử lý ảnh trước khi đăng
+                  </Text>
                   <SocialImageProcessingFields
                     enabled={imageProcessingEnabled}
                     cropSquare={imageCropSquare}
@@ -334,23 +478,51 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
                   />
                 </BlockStack>
               ) : null}
+              {isImageText ? (
+                <BlockStack gap="300">
+                  <Text as="h3" variant="headingSm">
+                    {imageTextCopy.designTitle}
+                  </Text>
+                  <SocialTextOverlayFields
+                    imageUrl={mediaUrls[0] || ''}
+                    overlayText={imageOverlayText}
+                    logoUrl={imageLogoUrl}
+                    onOverlayTextChange={setImageOverlayText}
+                    onLogoUrlChange={setImageLogoUrl}
+                  />
+                </BlockStack>
+              ) : null}
             </BlockStack>
 
             <BlockStack gap="300">
               <Select
                 label="Loại nội dung"
-                options={(Object.keys(MEDIA_LABEL) as SocialMediaType[]).map((type) => ({
-                  label: MEDIA_LABEL[type],
+                options={ALL_SOCIAL_COMPOSER_TYPES.map((type) => ({
+                  label:
+                    type === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE
+                      ? imageTextCopy.label
+                      : MEDIA_LABEL[type],
                   value: type,
                 }))}
-                value={mediaType}
+                value={composerType}
                 onChange={changeComposerType}
               />
-              <Text as="h3" variant="headingSm">Nơi đăng</Text>
-              {connections === null ? <Text as="p" tone="subdued">Đang tải kết nối...</Text> : null}
+              <Text as="h3" variant="headingSm">
+                Nơi đăng
+              </Text>
+              {connections === null ? (
+                <Text as="p" tone="subdued">
+                  Đang tải kết nối...
+                </Text>
+              ) : null}
               <BlockStack gap="200">
                 {(connections ?? []).map((connection) => (
-                  <InlineStack key={connection.id} gap="200" blockAlign="center" wrap={false}>
+                  <InlineStack
+                    key={connection.id}
+                    gap="200"
+                    blockAlign="center"
+                    wrap={false}
+                  >
                     <Checkbox
                       label={`${connection.label} · ${PLATFORM_NAMES[connection.provider]}`}
                       checked={selectedConnectionIds.includes(connection.id)}

@@ -20,8 +20,10 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialPostEditModal } from '@/components/SocialPostEditModal';
+import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
 import { ChevronDownIcon, ChevronUpIcon } from '@/components/icons';
 import { SOCIAL_PROVIDERS, type SocialProvider } from '@/lib/connection-providers';
+import { SOCIAL_IMAGE_TEXT_MODE } from '@/lib/social-publishing/image-overlay';
 import { isSourceUrl, sourceLabel } from '@/lib/social-publishing/source';
 import type { SocialPostRecord } from '@/lib/store/social-posts';
 
@@ -66,7 +68,10 @@ const STATUS_LABEL: Record<SocialPostRecord['status'], string> = {
   failed: 'Lỗi',
 };
 
-const STATUS_TONE: Record<SocialPostRecord['status'], 'success' | 'info' | 'critical' | 'warning'> = {
+const STATUS_TONE: Record<
+  SocialPostRecord['status'],
+  'success' | 'info' | 'critical' | 'warning'
+> = {
   pending_review: 'warning',
   published: 'success',
   processing: 'info',
@@ -76,7 +81,10 @@ const STATUS_TONE: Record<SocialPostRecord['status'], 'success' | 'info' | 'crit
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date);
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(date);
 }
 
 function previewText(post: SocialPostRecord): string {
@@ -84,8 +92,14 @@ function previewText(post: SocialPostRecord): string {
   return source.length > 180 ? `${source.slice(0, 180)}...` : source;
 }
 
-function mediaSummary(post: SocialPostRecord): string {
-  if (post.mediaType === 'image') return `${MEDIA_LABEL[post.mediaType]} · ${post.mediaUrls.length} ảnh`;
+function mediaSummary(post: SocialPostRecord, imageTextLabel: string): string {
+  if (post.mediaType === 'image') {
+    const label =
+      post.imageProcessing?.mode === SOCIAL_IMAGE_TEXT_MODE
+        ? imageTextLabel
+        : MEDIA_LABEL[post.mediaType];
+    return `${label} · ${post.mediaUrls.length} ảnh`;
+  }
   if (post.mediaType === 'video') return MEDIA_LABEL[post.mediaType];
   return MEDIA_LABEL[post.mediaType];
 }
@@ -115,10 +129,14 @@ function makeGroups(posts: SocialPostRecord[]): SocialPostGroup[] {
         status: groupStatus(sorted),
         providers: Array.from(new Set(sorted.map((post) => post.provider))),
         publishedUrls: sorted
-          .filter((post): post is SocialPostRecord & { publishedUrl: string } => Boolean(post.publishedUrl))
+          .filter((post): post is SocialPostRecord & { publishedUrl: string } =>
+            Boolean(post.publishedUrl),
+          )
           .map((post) => ({ provider: post.provider, url: post.publishedUrl })),
         errors: sorted
-          .filter((post): post is SocialPostRecord & { error: string } => Boolean(post.error))
+          .filter((post): post is SocialPostRecord & { error: string } =>
+            Boolean(post.error),
+          )
           .map((post) => ({ provider: post.provider, error: post.error })),
       };
     })
@@ -126,6 +144,7 @@ function makeGroups(posts: SocialPostRecord[]): SocialPostGroup[] {
 }
 
 export default function SocialPostsPage() {
+  const imageTextCopy = useSocialImageTextCopy();
   const [posts, setPosts] = useState<SocialPostRecord[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -136,13 +155,18 @@ export default function SocialPostsPage() {
   const [source, setSource] = useState<SourceFilter>('');
   const [offset, setOffset] = useState(0);
   const [totalBatches, setTotalBatches] = useState(0);
-  const [sourceRows, setSourceRows] = useState<Array<{ key: string; label: string; count: number }>>([]);
+  const [sourceRows, setSourceRows] = useState<
+    Array<{ key: string; label: string; count: number }>
+  >([]);
   const [missingSource, setMissingSource] = useState(0);
   const [deletingKey, setDeletingKey] = useState('');
   const [approvingKey, setApprovingKey] = useState('');
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   const [editingGroup, setEditingGroup] = useState<SocialPostGroup | null>(null);
-  const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'warning' } | null>(null);
+  const [notice, setNotice] = useState<{
+    message: string;
+    tone: 'success' | 'warning';
+  } | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -156,7 +180,10 @@ export default function SocialPostsPage() {
 
   const load = useCallback(async () => {
     setError('');
-    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    const params = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      offset: String(offset),
+    });
     if (provider !== 'all') params.set('provider', provider);
     if (status !== 'all') params.set('status', status);
     if (source) params.set('source', source);
@@ -182,15 +209,25 @@ export default function SocialPostsPage() {
   const sourceOptions = useMemo(
     () => [
       { label: 'Tất cả nguồn', value: '' },
-      ...sourceRows.map((row) => ({ label: `${row.label} (${row.count})`, value: row.key })),
-      ...(missingSource ? [{ label: `Chưa có nguồn (${missingSource})`, value: NO_SOURCE }] : []),
+      ...sourceRows.map((row) => ({
+        label: `${row.label} (${row.count})`,
+        value: row.key,
+      })),
+      ...(missingSource
+        ? [{ label: `Chưa có nguồn (${missingSource})`, value: NO_SOURCE }]
+        : []),
     ],
     [missingSource, sourceRows],
   );
 
   // Nguồn đang lọc có thể biến mất sau khi xóa bài — trả bộ lọc về "Tất cả nguồn".
   useEffect(() => {
-    if (source && sourceRows.length && !sourceOptions.some((option) => option.value === source)) setSource('');
+    if (
+      source &&
+      sourceRows.length &&
+      !sourceOptions.some((option) => option.value === source)
+    )
+      setSource('');
   }, [source, sourceOptions, sourceRows]);
 
   const groupedPosts = useMemo(() => makeGroups(posts ?? []), [posts]);
@@ -200,7 +237,10 @@ export default function SocialPostsPage() {
     setError('');
     try {
       for (const post of group.posts) {
-        const response = await fetch(`/api/social-posts?id=${encodeURIComponent(post.id)}`, { method: 'DELETE' });
+        const response = await fetch(
+          `/api/social-posts?id=${encodeURIComponent(post.id)}`,
+          { method: 'DELETE' },
+        );
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
           setError(data.error || 'Không thể xóa bản ghi bài đăng');
@@ -224,7 +264,9 @@ export default function SocialPostsPage() {
 
   async function approveGroup(group: SocialPostGroup) {
     const post = group.primary;
-    const mediaUrls = post.originalMediaUrls?.length ? post.originalMediaUrls : post.mediaUrls;
+    const mediaUrls = post.originalMediaUrls?.length
+      ? post.originalMediaUrls
+      : post.mediaUrls;
     setApprovingKey(group.key);
     setError('');
     setNotice(null);
@@ -238,7 +280,12 @@ export default function SocialPostsPage() {
           title: post.title || undefined,
           text: post.text,
           mediaType: post.mediaType,
-          mediaUrl: post.mediaType === 'video' ? mediaUrls[0] : post.mediaType === 'image' ? mediaUrls[0] : undefined,
+          mediaUrl:
+            post.mediaType === 'video'
+              ? mediaUrls[0]
+              : post.mediaType === 'image'
+                ? mediaUrls[0]
+                : undefined,
           mediaUrls: post.mediaType === 'image' ? mediaUrls : undefined,
           // Giữ link bài gốc cho MỌI loại nội dung: với bài ảnh/video nền tảng không dùng tới,
           // nhưng đây là link tra cứu nội bộ nên không được rơi mất khi duyệt.
@@ -249,7 +296,13 @@ export default function SocialPostsPage() {
           privacy: group.providers.includes('tiktok') ? 'SELF_ONLY' : undefined,
           imageProcessing:
             post.mediaType === 'image'
-              ? post.imageProcessing ?? { enabled: true, cropSquare: true, scale: 1.1, barHeight: 10, showLogo: true }
+              ? (post.imageProcessing ?? {
+                  enabled: true,
+                  cropSquare: true,
+                  scale: 1.1,
+                  barHeight: 10,
+                  showLogo: true,
+                })
               : undefined,
         }),
       });
@@ -284,7 +337,11 @@ export default function SocialPostsPage() {
     >
       <BlockStack gap="400">
         {error ? <Banner tone="critical">{error}</Banner> : null}
-        {notice ? <Banner tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.message}</Banner> : null}
+        {notice ? (
+          <Banner tone={notice.tone} onDismiss={() => setNotice(null)}>
+            {notice.message}
+          </Banner>
+        ) : null}
 
         <Card>
           <InlineGrid columns={{ xs: 1, md: 4 }} gap="300">
@@ -303,7 +360,10 @@ export default function SocialPostsPage() {
               onChange={(value) => setProvider(value as ProviderFilter)}
               options={[
                 { label: 'Tất cả nền tảng', value: 'all' },
-                ...SOCIAL_PROVIDERS.map((item) => ({ label: PROVIDER_LABEL[item], value: item })),
+                ...SOCIAL_PROVIDERS.map((item) => ({
+                  label: PROVIDER_LABEL[item],
+                  value: item,
+                })),
               ]}
             />
             <Select
@@ -324,14 +384,18 @@ export default function SocialPostsPage() {
               onChange={setSource}
               options={sourceOptions}
               disabled={sourceOptions.length <= 1}
-              helpText={sourceOptions.length <= 1 ? 'Chưa có bài nào ghi nguồn.' : undefined}
+              helpText={
+                sourceOptions.length <= 1 ? 'Chưa có bài nào ghi nguồn.' : undefined
+              }
             />
           </InlineGrid>
         </Card>
 
         {loading ? (
           <Card>
-            <Text as="p" tone="subdued">Đang tải lịch sử bài đăng...</Text>
+            <Text as="p" tone="subdued">
+              Đang tải lịch sử bài đăng...
+            </Text>
           </Card>
         ) : groupedPosts.length === 0 ? (
           <Card>
@@ -360,25 +424,39 @@ export default function SocialPostsPage() {
                         </InlineStack>
                         <BlockStack gap="100">
                           <InlineStack gap="200" blockAlign="center">
-                            <Text as="h2" variant="headingSm">{post.title || '(Không tiêu đề)'}</Text>
-                            <Badge tone={STATUS_TONE[group.status]}>{STATUS_LABEL[group.status]}</Badge>
+                            <Text as="h2" variant="headingSm">
+                              {post.title || '(Không tiêu đề)'}
+                            </Text>
+                            <Badge tone={STATUS_TONE[group.status]}>
+                              {STATUS_LABEL[group.status]}
+                            </Badge>
                             {post.articleSource ? (
                               <Badge tone="info">{`Nguồn: ${sourceLabel(post.articleSource)}`}</Badge>
                             ) : null}
                           </InlineStack>
                           <Text as="p" tone="subdued">
-                            {group.posts.map((item) => `${item.connectionLabel} - ${PROVIDER_LABEL[item.provider]}`).join(', ')} · {formatDate(post.createdAt)}
+                            {group.posts
+                              .map(
+                                (item) =>
+                                  `${item.connectionLabel} - ${PROVIDER_LABEL[item.provider]}`,
+                              )
+                              .join(', ')}{' '}
+                            · {formatDate(post.createdAt)}
                             {/* Chỉ hiện khi có link, và chỉ khi là http(s) — chặn javascript: URI. */}
                             {post.urlSource && isSourceUrl(post.urlSource) ? (
                               <>
                                 {' · '}
-                                <a href={post.urlSource} target="_blank" rel="noreferrer">Xem bài viết nguồn</a>
+                                <a href={post.urlSource} target="_blank" rel="noreferrer">
+                                  Xem bài viết nguồn
+                                </a>
                               </>
                             ) : null}
                             {post.linkUrl && isSourceUrl(post.linkUrl) ? (
                               <>
                                 {' · '}
-                                <a href={post.linkUrl} target="_blank" rel="noreferrer">Link đính kèm</a>
+                                <a href={post.linkUrl} target="_blank" rel="noreferrer">
+                                  Link đính kèm
+                                </a>
                               </>
                             ) : null}
                           </Text>
@@ -428,13 +506,20 @@ export default function SocialPostsPage() {
 
                     {expanded ? (
                       <BlockStack gap="300">
-                        {previewText(post) ? <Text as="p">{previewText(post)}</Text> : null}
+                        {previewText(post) ? (
+                          <Text as="p">{previewText(post)}</Text>
+                        ) : null}
 
                         <InlineStack gap="200" blockAlign="center">
-                          <Badge>{mediaSummary(post)}</Badge>
+                          <Badge>{mediaSummary(post, imageTextCopy.label)}</Badge>
                           <Badge>{`${group.providers.length} nền tảng`}</Badge>
                           {group.publishedUrls.map((item) => (
-                            <a key={`${group.key}-${item.provider}`} href={item.url} target="_blank" rel="noreferrer">
+                            <a
+                              key={`${group.key}-${item.provider}`}
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
                               {PROVIDER_LABEL[item.provider]}
                             </a>
                           ))}
@@ -443,7 +528,11 @@ export default function SocialPostsPage() {
                         {group.errors.length ? (
                           <BlockStack gap="100">
                             {group.errors.map((item, index) => (
-                              <Text key={`${group.key}-error-${index}`} as="p" tone="critical">
+                              <Text
+                                key={`${group.key}-error-${index}`}
+                                as="p"
+                                tone="critical"
+                              >
                                 {PROVIDER_LABEL[item.provider]}: {item.error}
                               </Text>
                             ))}
@@ -453,11 +542,25 @@ export default function SocialPostsPage() {
                         {post.mediaUrls.length ? (
                           <InlineStack gap="200">
                             {post.mediaUrls.slice(0, 8).map((url, index) => (
-                              <a key={`${group.key}-${url}`} href={url} target="_blank" rel="noreferrer" aria-label={`Mở media ${index + 1}`}>
-                                <Thumbnail source={post.mediaType === 'video' ? '/icon/youtube.svg' : url} alt={`Media ${index + 1}`} size="small" />
+                              <a
+                                key={`${group.key}-${url}`}
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`Mở media ${index + 1}`}
+                              >
+                                <Thumbnail
+                                  source={
+                                    post.mediaType === 'video' ? '/icon/youtube.svg' : url
+                                  }
+                                  alt={`Media ${index + 1}`}
+                                  size="small"
+                                />
                               </a>
                             ))}
-                            {post.mediaUrls.length > 8 ? <Badge>{`+${post.mediaUrls.length - 8} media`}</Badge> : null}
+                            {post.mediaUrls.length > 8 ? (
+                              <Badge>{`+${post.mediaUrls.length - 8} media`}</Badge>
+                            ) : null}
                           </InlineStack>
                         ) : null}
 
@@ -465,7 +568,9 @@ export default function SocialPostsPage() {
                           <Text as="p" tone="subdued">
                             Bài viết nguồn:{' '}
                             {isSourceUrl(post.urlSource) ? (
-                              <a href={post.urlSource} target="_blank" rel="noreferrer">{post.urlSource}</a>
+                              <a href={post.urlSource} target="_blank" rel="noreferrer">
+                                {post.urlSource}
+                              </a>
                             ) : (
                               post.urlSource
                             )}
@@ -476,7 +581,9 @@ export default function SocialPostsPage() {
                           <Text as="p" tone="subdued">
                             Link đính kèm:{' '}
                             {isSourceUrl(post.linkUrl) ? (
-                              <a href={post.linkUrl} target="_blank" rel="noreferrer">{post.linkUrl}</a>
+                              <a href={post.linkUrl} target="_blank" rel="noreferrer">
+                                {post.linkUrl}
+                              </a>
                             ) : (
                               post.linkUrl
                             )}
@@ -487,7 +594,11 @@ export default function SocialPostsPage() {
                           <Text as="p" tone="subdued">
                             Nguồn bài viết:{' '}
                             {isSourceUrl(post.articleSource) ? (
-                              <a href={post.articleSource} target="_blank" rel="noreferrer">
+                              <a
+                                href={post.articleSource}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
                                 {post.articleSource}
                               </a>
                             ) : (
@@ -502,9 +613,15 @@ export default function SocialPostsPage() {
                               {`Link affiliate (mỗi link là một comment Facebook): ${post.affiliateLinks.length}`}
                             </Text>
                             {post.affiliateLinks.map((link, index) => (
-                              <Text key={`${group.key}-aff-${index}`} as="p" variant="bodySm">
+                              <Text
+                                key={`${group.key}-aff-${index}`}
+                                as="p"
+                                variant="bodySm"
+                              >
                                 {isSourceUrl(link) ? (
-                                  <a href={link} target="_blank" rel="noreferrer">{link}</a>
+                                  <a href={link} target="_blank" rel="noreferrer">
+                                    {link}
+                                  </a>
                                 ) : (
                                   link
                                 )}

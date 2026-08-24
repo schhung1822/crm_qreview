@@ -1,7 +1,8 @@
 import type { AbstractIntlMessages } from 'next-intl';
 import { getRequestConfig } from 'next-intl/server';
+import viMessages from '../messages/vi.json';
 
-export default getRequestConfig(async () => ({
+export default getRequestConfig(() => ({
   locale: 'vi',
-  messages: (await import('../messages/vi.json')).default as AbstractIntlMessages,
+  messages: viMessages as AbstractIntlMessages,
 }));

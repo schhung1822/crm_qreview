@@ -2857,6 +2857,27 @@
     "skipBadUrl": "URL đích không hợp lệ — bỏ qua.",
     "skipNoConnection": "Không tìm thấy kết nối nguồn — bỏ qua."
   },
+  "socialPublish": {
+    "imageText": {
+      "label": "Ảnh chèn chữ",
+      "designTitle": "Tạo ảnh chèn chữ",
+      "imageUrlLabel": "URL ảnh gốc (chỉ 1 ảnh)",
+      "oneImageError": "Chỉ được dùng 1 ảnh. Hãy xóa các URL còn lại.",
+      "oneImageHelp": "Dán URL HTTPS công khai của 1 ảnh.",
+      "postCaptionLabel": "Nội dung bài đăng",
+      "postCaptionHelp": "Phần này đi kèm bài đăng trên mạng xã hội và không được chèn lên ảnh. Nội dung cần chèn vào ảnh được nhập ở mục bên dưới.",
+      "overlayLabel": "Nội dung chèn lên ảnh",
+      "overlayHelp": "Tối đa {max} ký tự và 3 dòng. Hệ thống tự ngắt dòng, căn giữa và điều chỉnh cỡ chữ.",
+      "overlayRequired": "Nhập nội dung cần chèn lên ảnh.",
+      "logoLabel": "URL logo (không bắt buộc)",
+      "logoPlaceholder": "Để trống để dùng logo Qreview",
+      "logoHelp": "Dán URL logo nếu muốn thay logo Qreview. Logo nằm ở góc trên bên phải và rộng tối đa 12% ảnh.",
+      "layoutHelp": "Ảnh gốc được giữ trọn vẹn và không bị cắt. Bên dưới ảnh có thêm dải đen cao bằng 30% chiều cao ảnh gốc; lớp chuyển mờ chỉ phủ nhẹ mép dưới để nối liền. Hệ thống tự thêm khoảng đệm đen khi cần để đúng tỷ lệ đăng mạng xã hội. Chữ màu cam {color} tự co vừa vùng hiển thị.",
+      "previewTitle": "Xem trước ảnh",
+      "previewAria": "Bản xem trước ảnh chèn chữ",
+      "previewPlaceholder": "Nội dung sẽ hiển thị ở đây"
+    }
+  },
   "scriptAnalysis": {
     "title": "Phân tích kịch bản video",
     "subtitle": "Dán link TikTok/YouTube/Facebook — AI mổ xẻ kịch bản: hook, công thức, timeline, tông giọng, lý do thành công.",

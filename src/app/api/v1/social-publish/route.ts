@@ -5,6 +5,11 @@ import { runWithBiz } from '@/lib/biz/context';
 import type { SocialProvider } from '@/lib/connection-providers';
 import { assertPublicUrl } from '@/lib/security/ssrf';
 import { clientIp, rateLimit } from '@/lib/security/rate-limit';
+import {
+  SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MODE,
+  validateSocialImageTextInput,
+} from '@/lib/social-publishing/image-overlay';
 import { listConnections } from '@/lib/store/connections';
 import { addSocialPosts, genSocialPostBatchId } from '@/lib/store/social-posts';
 
@@ -36,13 +41,11 @@ const Schema = z.object({
   imageProcessing: z
     .object({
       enabled: z.boolean().optional(),
+      mode: z.enum(['standard', SOCIAL_IMAGE_TEXT_MODE]).optional(),
+      overlayText: z.string().trim().min(1).max(SOCIAL_IMAGE_TEXT_MAX_LENGTH).optional(),
       cropSquare: z.boolean().optional(),
       scale: z.number().min(1).max(1.5).optional(),
-      barHeight: z
-        .number()
-        .min(0)
-        .max(80, 'Do day khung phai tu 0 den 80px')
-        .optional(),
+      barHeight: z.number().min(0).max(80, 'Do day khung phai tu 0 den 80px').optional(),
       showLogo: z.boolean().optional(),
       logoUrl: z.string().max(4000).optional(),
     })
@@ -249,6 +252,20 @@ export async function POST(req: Request) {
         : [];
   if (parsed.data.mediaType === 'image' && !mediaUrls.length)
     return json({ error: 'Vui long truyen it nhat mot URL anh' }, 400, d.origin);
+  const imageTextValidationError = validateSocialImageTextInput({
+    mediaType: parsed.data.mediaType,
+    mediaUrls,
+    imageProcessing: parsed.data.imageProcessing,
+  });
+  if (imageTextValidationError) {
+    const messages = {
+      'media-type': 'Anh chen chu phai dung mediaType image',
+      'image-count': 'Anh chen chu chi ho tro dung mot anh',
+      'text-required': 'Vui long nhap chu hien thi tren anh',
+      'processing-disabled': 'Khong the tat xu ly doi voi loai Anh chen chu',
+    } as const;
+    return json({ error: messages[imageTextValidationError] }, 400, d.origin);
+  }
   if (parsed.data.mediaType === 'video' && !mediaUrls.length)
     return json({ error: 'Vui long truyen URL video' }, 400, d.origin);
   const connections = await runWithBiz(

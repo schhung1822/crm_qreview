@@ -13,7 +13,10 @@ const securityHeaders = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
   // HSTS: chỉ có tác dụng trên HTTPS; an toàn để gửi luôn (trình duyệt bỏ qua trên http).
-  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+  {
+    key: 'Strict-Transport-Security',
+    value: 'max-age=63072000; includeSubDomains; preload',
+  },
 ];
 
 const isVercel = process.env.VERCEL === '1';
@@ -40,7 +43,7 @@ function configuredHttpBase(raw, variableName) {
 // thích. Trên VPS, docker-compose.vps.yml đặt QREVIEW_SITE_URL=qreview.asia.
 const qreviewSiteBase = configuredHttpBase(
   process.env.QREVIEW_SITE_URL || process.env.NEXT_PUBLIC_QREVIEW_SITE_URL,
-  'QREVIEW_SITE_URL'
+  'QREVIEW_SITE_URL',
 );
 const crmSiteBase = configuredHttpBase(process.env.APP_URL, 'APP_URL');
 
@@ -50,7 +53,7 @@ if (
   new URL(qreviewSiteBase).origin === new URL(crmSiteBase).origin
 ) {
   throw new Error(
-    'QREVIEW_SITE_URL đang trỏ về chính APP_URL của CRM. Hãy dùng domain website, ví dụ https://qreview.asia.'
+    'QREVIEW_SITE_URL đang trỏ về chính APP_URL của CRM. Hãy dùng domain website, ví dụ https://qreview.asia.',
   );
 }
 
@@ -74,6 +77,8 @@ const nextConfig = {
   outputFileTracingIncludes: {
     '/term': ['./term.md'],
     '/privacy': ['./privacy.md'],
+    // Sharp/Pango đọc font trực tiếp khi dựng loại nội dung "Ảnh chèn chữ".
+    '/api/social-publish': ['./src/app/fonts/InterVariable.woff2'],
   },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

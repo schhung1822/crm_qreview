@@ -10,9 +10,21 @@ vi.mock('../src/lib/security/safe-fetch', () => ({ safeFetchBuffer: vi.fn() }));
 import { saveGeneratedImage } from '../src/lib/ai/image-store';
 import { safeFetchBuffer } from '../src/lib/security/safe-fetch';
 import {
+  SOCIAL_IMAGE_TEXT_BAND_RATIO,
+  SOCIAL_IMAGE_TEXT_LOGO_MAX_WIDTH_RATIO,
+  SOCIAL_IMAGE_TEXT_MAX_OUTPUT_ASPECT_RATIO,
+  SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MIN_OUTPUT_ASPECT_RATIO,
+  normalizeSocialImageText,
+  socialImageTextLines,
+  validateSocialImageTextInput,
+} from '../src/lib/social-publishing/image-overlay';
+import {
   getSocialImageOutputDimensions,
   getSocialImageRenderScale,
+  getSocialImageTextOutputDimensions,
   processSocialImageUrl,
+  renderSocialImageTextLayer,
 } from '../src/lib/social-publishing/image-processing';
 
 const mockSaveGeneratedImage = vi.mocked(saveGeneratedImage);
@@ -132,6 +144,313 @@ describe('social image encoding', () => {
   });
 });
 
+describe('social image text layout', () => {
+  it('chỉ chấp nhận đúng một ảnh và không cho bỏ qua xử lý', () => {
+    const imageProcessing = {
+      mode: 'text-overlay',
+      overlayText: 'Tiêu đề trên ảnh',
+    } as const;
+
+    expect(
+      validateSocialImageTextInput({
+        mediaType: 'image',
+        mediaUrls: [],
+        imageProcessing,
+      }),
+    ).toBe('image-count');
+    expect(
+      validateSocialImageTextInput({
+        mediaType: 'image',
+        mediaUrls: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+        imageProcessing,
+      }),
+    ).toBe('image-count');
+    expect(
+      validateSocialImageTextInput({
+        mediaType: 'image',
+        mediaUrls: ['https://example.com/1.jpg'],
+        imageProcessing: { ...imageProcessing, enabled: false },
+      }),
+    ).toBe('processing-disabled');
+    expect(
+      validateSocialImageTextInput({
+        mediaType: 'image',
+        mediaUrls: ['https://example.com/1.jpg'],
+        imageProcessing,
+      }),
+    ).toBeNull();
+  });
+
+  it('chuẩn hóa, giới hạn ký tự và chia tối đa ba dòng', () => {
+    const source = `  Đây   là tiêu đề tiếng Việt 😀 ${'nội dung '.repeat(30)}  `;
+    const normalized = normalizeSocialImageText(source);
+    const lines = socialImageTextLines(source);
+
+    expect(Array.from(normalized)).toHaveLength(SOCIAL_IMAGE_TEXT_MAX_LENGTH);
+    expect(normalized).not.toMatch(/\s{2,}/);
+    expect(lines).toHaveLength(3);
+    expect(lines.join(' ')).toBe(normalized);
+  });
+
+  it('ngắt từ hoặc URL quá dài để không tràn khỏi ba dòng', () => {
+    const source = 'a'.repeat(SOCIAL_IMAGE_TEXT_MAX_LENGTH);
+    const lines = socialImageTextLines(source);
+
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => Array.from(line).length <= 40)).toBe(true);
+    expect(lines.join('')).toBe(source);
+  });
+
+  it('giữ trọn ảnh gốc rồi nối thêm dải đen cao 30% bên dưới', async () => {
+    expect(getSocialImageTextOutputDimensions(800, 450)).toEqual({
+      photoWidth: 800,
+      photoHeight: 450,
+      photoLeft: 0,
+      photoTop: 0,
+      bandHeight: 135,
+      bandTop: 450,
+      outputWidth: 800,
+      outputHeight: 585,
+    });
+    expect(getSocialImageTextOutputDimensions(4000, 2250)).toEqual({
+      photoWidth: 2048,
+      photoHeight: 1152,
+      photoLeft: 0,
+      photoTop: 0,
+      bandHeight: 346,
+      bandTop: 1152,
+      outputWidth: 2048,
+      outputHeight: 1498,
+    });
+
+    const source = await edgeMarkerImage(800, 450);
+    const buffer = await runProcessingSource(source, {
+      mode: 'text-overlay',
+      overlayText: 'Ảnh được giữ nguyên, không cắt mất các mép',
+      logoUrl: await transparentLogoUrl(),
+      cropSquare: true,
+      scale: 1.5,
+    });
+    const { data, info } = await sharp(buffer)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    expect(info.width).toBe(800);
+    expect(info.height).toBe(585);
+    expect(info.height - 450).toBe(Math.round(450 * SOCIAL_IMAGE_TEXT_BAND_RATIO));
+
+    const leftEdge = pixelAt(data, info, 6, 180);
+    expect(leftEdge[0]).toBeGreaterThan(180);
+    expect(leftEdge[1]).toBeLessThan(90);
+
+    const rightEdge = pixelAt(data, info, info.width - 7, 180);
+    expect(rightEdge[1]).toBeGreaterThan(150);
+    expect(rightEdge[0]).toBeLessThan(110);
+
+    const topEdge = pixelAt(data, info, Math.round(info.width / 2), 6);
+    expect(topEdge[2]).toBeGreaterThan(170);
+    expect(topEdge[0]).toBeLessThan(100);
+
+    const blackBand = pixelAt(data, info, 8, 560);
+    expect(luminance(blackBand)).toBeLessThan(15);
+  });
+
+  it('thêm padding đen để ảnh vuông, dọc và siêu ngang hợp lệ với mạng xã hội', () => {
+    expect(getSocialImageTextOutputDimensions(1000, 1000)).toEqual({
+      photoWidth: 1000,
+      photoHeight: 1000,
+      photoLeft: 20,
+      photoTop: 0,
+      bandHeight: 300,
+      bandTop: 1000,
+      outputWidth: 1040,
+      outputHeight: 1300,
+    });
+    expect(getSocialImageTextOutputDimensions(800, 1200)).toEqual({
+      photoWidth: 800,
+      photoHeight: 1200,
+      photoLeft: 224,
+      photoTop: 0,
+      bandHeight: 360,
+      bandTop: 1200,
+      outputWidth: 1248,
+      outputHeight: 1560,
+    });
+
+    const wide = getSocialImageTextOutputDimensions(3000, 1000);
+    expect(wide).toEqual({
+      photoWidth: 2048,
+      photoHeight: 683,
+      photoLeft: 0,
+      photoTop: 185,
+      bandHeight: 205,
+      bandTop: 868,
+      outputWidth: 2048,
+      outputHeight: 1073,
+    });
+
+    for (const [width, height] of [
+      [1000, 1000],
+      [800, 1200],
+      [3000, 1000],
+      [1600, 900],
+    ]) {
+      const layout = getSocialImageTextOutputDimensions(width, height);
+      const aspectRatio = layout.outputWidth / layout.outputHeight;
+      expect(aspectRatio).toBeGreaterThanOrEqual(
+        SOCIAL_IMAGE_TEXT_MIN_OUTPUT_ASPECT_RATIO,
+      );
+      expect(aspectRatio).toBeLessThanOrEqual(SOCIAL_IMAGE_TEXT_MAX_OUTPUT_ASPECT_RATIO);
+      expect(layout.bandHeight).toBe(
+        Math.round(layout.photoHeight * SOCIAL_IMAGE_TEXT_BAND_RATIO),
+      );
+      expect(layout.bandTop).toBe(layout.photoTop + layout.photoHeight);
+      expect(Math.max(layout.outputWidth, layout.outputHeight)).toBeLessThanOrEqual(2048);
+    }
+  });
+
+  it('tự giảm cỡ chữ để nội dung luôn nằm trong vùng an toàn tối đa ba dòng', async () => {
+    const shortText = await renderSocialImageTextLayer('Tiêu đề ngắn', 1080, 324);
+    const longText = await renderSocialImageTextLayer(
+      'W'.repeat(SOCIAL_IMAGE_TEXT_MAX_LENGTH),
+      1080,
+      324,
+    );
+
+    expect(shortText.lines).toHaveLength(1);
+    expect(longText.lines).toHaveLength(3);
+    expect(longText.fontSize).toBeLessThan(shortText.fontSize);
+    for (const layer of [shortText, longText]) {
+      expect(layer.width).toBeLessThanOrEqual(layer.textWidth);
+      expect(layer.height).toBeLessThanOrEqual(layer.textHeight);
+    }
+  });
+
+  it('chỉ phủ gradient nhẹ ở mép ảnh và đặt chữ trong dải đen nối thêm', async () => {
+    const source = await sharp({
+      create: { width: 600, height: 600, channels: 3, background: '#f0f0f0' },
+    })
+      .png()
+      .toBuffer();
+    const buffer = await runProcessingSource(source, {
+      mode: 'text-overlay',
+      overlayText: 'Nội dung <đặc biệt> & tiếng Việt tự căn chỉnh vừa vùng hiển thị',
+      logoUrl: await transparentLogoUrl(),
+    });
+    const { data, info } = await sharp(buffer)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    expect(info.width).toBe(624);
+    expect(info.height).toBe(780);
+    const photoHeight = 600;
+    const photoLeft = 12;
+    const samples = [0.9, 0.94, 0.97, 0.995].map((ratio) =>
+      luminance(pixelAt(data, info, photoLeft + 8, Math.round(photoHeight * ratio))),
+    );
+    expect(samples[0]).toBeGreaterThan(210);
+    expect(samples[1]).toBeGreaterThan(190);
+    expect(samples[2]).toBeLessThan(samples[1] - 35);
+    expect(samples[3]).toBeLessThan(samples[2] - 70);
+    expect(samples[3]).toBeLessThan(30);
+    expect(luminance(pixelAt(data, info, 8, photoHeight + 20))).toBeLessThan(15);
+
+    let orangePixels = 0;
+    let orangePixelsOnPhoto = 0;
+    for (let y = 0; y < info.height; y += 2) {
+      for (let x = 20; x < info.width - 20; x += 2) {
+        const [red, green, blue] = pixelAt(data, info, x, y);
+        if (red > 145 && green > 35 && green < 135 && blue < 70) {
+          if (y >= photoHeight) orangePixels += 1;
+          else orangePixelsOnPhoto += 1;
+        }
+      }
+    }
+    expect(orangePixels).toBeGreaterThan(50);
+    expect(orangePixelsOnPhoto).toBe(0);
+  });
+
+  it('giới hạn logo ở góc trên bên phải không quá 12% chiều rộng ảnh', async () => {
+    const logo = await sharp({
+      create: { width: 500, height: 100, channels: 4, background: '#00ff00' },
+    })
+      .png()
+      .toBuffer();
+    const source = await sharp({
+      create: { width: 1000, height: 600, channels: 3, background: '#b0b0b0' },
+    })
+      .png()
+      .toBuffer();
+    const buffer = await runProcessingSource(source, {
+      mode: 'text-overlay',
+      overlayText: 'Kiểm tra kích thước logo',
+      logoUrl: `data:image/png;base64,${logo.toString('base64')}`,
+    });
+    const { data, info } = await sharp(buffer)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    let minX = info.width;
+    let maxX = -1;
+    let minY = info.height;
+    for (let y = 0; y < Math.round(info.height * 0.2); y++) {
+      for (let x = Math.round(info.width * 0.7); x < info.width; x++) {
+        const [red, green, blue] = pixelAt(data, info, x, y);
+        if (green > 140 && red < 100 && blue < 100) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y);
+        }
+      }
+    }
+
+    const renderedLogoWidth = maxX - minX + 1;
+    expect(renderedLogoWidth).toBeGreaterThan(info.width * 0.1);
+    expect(renderedLogoWidth).toBeLessThanOrEqual(
+      Math.ceil(info.width * SOCIAL_IMAGE_TEXT_LOGO_MAX_WIDTH_RATIO) + 4,
+    );
+    expect(maxX).toBeGreaterThan(info.width * 0.95);
+    expect(minY).toBeLessThan(info.height * 0.08);
+  });
+});
+
+function pixelAt(
+  data: Buffer,
+  info: { width: number; channels: number },
+  x: number,
+  y: number,
+): [number, number, number] {
+  const offset = (y * info.width + x) * info.channels;
+  return [data[offset], data[offset + 1], data[offset + 2]];
+}
+
+function luminance([red, green, blue]: [number, number, number]): number {
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+
+async function transparentLogoUrl(): Promise<string> {
+  const logo = await sharp({
+    create: { width: 1, height: 1, channels: 4, background: '#00000000' },
+  })
+    .png()
+    .toBuffer();
+  return `data:image/png;base64,${logo.toString('base64')}`;
+}
+
+async function edgeMarkerImage(width: number, height: number): Promise<Buffer> {
+  const markerWidth = Math.max(12, Math.round(width * 0.02));
+  const markerHeight = Math.max(12, Math.round(height * 0.03));
+  const svg =
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <rect width="${width}" height="${height}" fill="#b0b0b0"/>
+    <rect x="0" y="0" width="${markerWidth}" height="${height}" fill="#ff0000"/>
+    <rect x="${width - markerWidth}" y="0" width="${markerWidth}" height="${height}" fill="#00dd00"/>
+    <rect x="0" y="0" width="${width}" height="${markerHeight}" fill="#0000ff"/>
+    <rect x="0" y="${height - markerHeight}" width="${width}" height="${markerHeight}" fill="#ff00ff"/>
+  </svg>`);
+  return sharp(svg).png().toBuffer();
+}
+
 async function runProcessing(
   width: number,
   height: number,
@@ -167,6 +486,7 @@ async function runProcessingSource(
     opts,
   );
 
-  const savedBase64 = String(mockSaveGeneratedImage.mock.calls[0][0]);
+  const lastCall = mockSaveGeneratedImage.mock.calls.at(-1);
+  const savedBase64 = String(lastCall?.[0]);
   return Buffer.from(savedBase64, 'base64');
 }
