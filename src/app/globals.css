@@ -898,6 +898,13 @@ a.announce-ticker__cell:hover { text-decoration: underline; }
   display: flex; align-items: center; justify-content: center; gap: 6px;
   font-size: 13px; color: var(--p-color-text-subdued);
 }
+.legal-links {
+  padding-block: 24px 32px;
+  font-size: 13px;
+}
+.legal-links--compact {
+  padding-block: 16px 0;
+}
 /* Nút CTA chính của form ăn theo accent hero (--lg-accent = colorHome||colorPrimary) để đồng bộ với
    hero; khi admin chưa đặt màu riêng, --lg-accent = brand token Polaris nên giữ nguyên như mặc định. */
 .login-card .Polaris-Button--variantPrimary {

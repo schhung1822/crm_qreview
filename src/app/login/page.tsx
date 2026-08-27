@@ -2,6 +2,7 @@
 
 import { Banner, Button, Form, FormLayout, TextField } from '@shopify/polaris';
 import { useEffect, useState, type CSSProperties } from 'react';
+import { LegalLinks } from '@/components/LegalLinks';
 import { PolarisProvider } from '@/components/PolarisProvider';
 import { LOGIN_STRINGS } from './i18n';
 
@@ -352,6 +353,13 @@ function LoginInner() {
                 </div>
               ) : null}
             </div>
+          )}
+          {mode === 'loading' ? null : (
+            <LegalLinks
+              termsLabel={t.termsOfUse}
+              privacyLabel={t.privacyPolicy}
+              compact
+            />
           )}
         </div>
       </main>

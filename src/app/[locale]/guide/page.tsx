@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { Icon } from '@shopify/polaris';
 import { SearchIcon } from '@/components/icons';
+import { LegalLinks } from '@/components/LegalLinks';
 import { markdownToHtml } from '@/lib/content/markdown';
 import { getUserGuideMd } from '@/lib/content/user-guide';
 
@@ -68,6 +69,7 @@ function parseSections(md: string): { intro: string; sections: Section[] } {
 
 export default function GuidePage() {
   const t = useTranslations('guide');
+  const common = useTranslations('common');
   const locale = useLocale();
   const [query, setQuery] = useState('');
 
@@ -157,6 +159,10 @@ export default function GuidePage() {
           )}
         </div>
       </div>
+      <LegalLinks
+        termsLabel={common('termsOfUse')}
+        privacyLabel={common('privacyPolicy')}
+      />
     </Page>
   );
 }

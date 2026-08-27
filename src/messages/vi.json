@@ -78,6 +78,8 @@
     "published": "Đã đăng",
     "needsWork": "Cần sửa",
     "aeo": "AEO",
+    "termsOfUse": "Điều khoản sử dụng",
+    "privacyPolicy": "Chính sách quyền riêng tư",
     "statusHelp": "Cách xử lý bài khi bấm đăng. \"Đăng ngay\" xuất bản luôn; \"Hẹn giờ\" đăng tự động vào ngày giờ bạn chọn; \"Lưu nháp trên CMS\" đẩy bài lên website nhưng để ẩn, chưa công khai."
   },
   "users": {

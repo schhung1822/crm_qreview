@@ -16,6 +16,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 import { PlusIcon } from '@/components/icons';
+import { LegalLinks } from '@/components/LegalLinks';
 import { SetupChecklist } from '@/components/SetupChecklist';
 import { TUTORIAL_SEEN_KEY, WelcomeTutorial } from '@/components/WelcomeTutorial';
 import { TokenChart, type SeriesDay } from '@/components/TokenChart';
@@ -502,6 +503,10 @@ export default function DashboardPage() {
           </div>
         </InlineStack>
       </BlockStack>
+      <LegalLinks
+        termsLabel={t('common.termsOfUse')}
+        privacyLabel={t('common.privacyPolicy')}
+      />
     </Page>
   );
 }

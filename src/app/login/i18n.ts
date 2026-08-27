@@ -34,6 +34,8 @@ export interface LoginStrings {
   haveAccount: string;
   toSignIn: string;
   toCreate: string;
+  termsOfUse: string;
+  privacyPolicy: string;
   errGeneric: string;
   langLabel: string;
 }
@@ -82,6 +84,8 @@ export const LOGIN_STRINGS: { vi: LoginStrings } = {
     haveAccount: 'Đã có tài khoản?',
     toSignIn: 'Đăng nhập',
     toCreate: 'Tạo tài khoản',
+    termsOfUse: 'Điều khoản sử dụng',
+    privacyPolicy: 'Chính sách quyền riêng tư',
     errGeneric: 'Có lỗi xảy ra',
     langLabel: 'Ngôn ngữ',
   },
