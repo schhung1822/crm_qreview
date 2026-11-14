@@ -10,7 +10,7 @@ import { siteOrigin } from '@/lib/site-url';
 import { getBrandingSafe } from '@/lib/store/branding';
 
 // Root layout: nơi DUY NHẤT render <html>/<body> (Next 14 bắt buộc, kể cả trang lỗi).
-// lang được cập nhật theo locale ở client (HtmlLang) - app quản trị nên không cần SEO.
+// Ứng dụng hiện chỉ hỗ trợ tiếng Việt nên lang được đặt cố định tại đây.
 // SELF-HOST Inter (variable, có sẵn glyph tiếng Việt) → build KHÔNG cần tải Google Fonts
 // (tránh fail ETIMEDOUT khi VPS chặn/không ra được fonts.googleapis.com lúc build).
 const inter = localFont({

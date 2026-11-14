@@ -151,7 +151,7 @@ export default function PlanPage() {
         setSelected((prev) => new Set([...prev].filter((id) => list.some((x) => x.id === id))));
       })
       .catch(() => setAllPlans([]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
   useEffect(() => {
     loadAllPlans();

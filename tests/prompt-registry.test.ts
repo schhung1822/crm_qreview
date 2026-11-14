@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROMPTS, defaultUserTemplate, sentinelVars } from '../src/lib/ai/prompt-registry';
+import { PROMPTS, defaultUserTemplate } from '../src/lib/ai/prompt-registry';
 import { fillTemplate } from '../src/lib/ai/prompt-store';
 
 // Giá trị thật giả lập cho mỗi biến (khác dạng token [..] để phát hiện lẫn lộn).

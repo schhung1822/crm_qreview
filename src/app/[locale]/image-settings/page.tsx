@@ -132,7 +132,7 @@ export default function ImageSettingsPage() {
         );
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   function selectImageProvider(v: '' | 'openai' | 'gemini') {

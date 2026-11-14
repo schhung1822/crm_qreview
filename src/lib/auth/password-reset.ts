@@ -7,7 +7,7 @@
 // dạng plaintext qua email.
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { mutateJson, readJson } from '../data/json-store';
+import { mutateJson } from '../data/json-store';
 
 const TTL_MS = 1000 * 60 * 30; // 30 phút
 
@@ -21,12 +21,6 @@ const FILE = path.join(process.cwd(), '.data', 'password-resets.json');
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
-}
-
-async function readAll(): Promise<ResetRow[]> {
-  const rows = await readJson<ResetRow[]>(FILE, []);
-  const now = Date.now();
-  return rows.filter((r) => r.expiresAt > now); // tự dọn token hết hạn
 }
 
 // Tạo token reset cho user → trả TOKEN THÔ (chỉ có ở đây, để nhét vào link email). Vô hiệu các

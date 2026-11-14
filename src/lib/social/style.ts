@@ -46,7 +46,7 @@ export function buildStyleMarkdown(p: SocialStyleProfile, L: StyleLabels, brand:
 
 // PROMPT tái sử dụng: dán vào system prompt/đầu cuộc hội thoại để AI khác viết đúng
 // giọng thương hiệu này. Phần khung bằng ngôn ngữ của hồ sơ (qua nhãn i18n).
-export function buildStylePrompt(p: SocialStyleProfile, L: StyleLabels, _brand: string): string {
+export function buildStylePrompt(p: SocialStyleProfile, L: StyleLabels): string {
   // L.promptIntro đã được nội suy {brand} ở phía gọi (next-intl).
   const lines: string[] = [L.promptIntro, ''];
   for (const key of STYLE_TEXT_SECTIONS) {

@@ -10,7 +10,7 @@ export type ImageSize = CfgImageSize;
 // CHỐT GÓI + HẠN MỨC cho tạo ẢNH. Trước đây chỉ lời gọi TEXT (qua callProvider) mới bị chốt, còn
 // ảnh đi thẳng REST → lách được quota. Đưa chốt vào đây để MỌI đường tạo ảnh đều qua kiểm tra.
 // Không có ngữ cảnh biz (worker/test) → bỏ qua (giống assertPlanAndBudget của providers.ts).
-async function assertImageQuota(_provider: 'openai' | 'gemini'): Promise<void> {
+async function assertImageQuota(): Promise<void> {
   // Không còn quota theo gói cước trong dự án single-workspace.
 }
 
@@ -78,7 +78,7 @@ export async function generateImageB64(opts: {
   }
 
   // CHỐT gói + hạn mức TRƯỚC khi gọi API tạo ảnh (mọi đường tạo ảnh đều đi qua đây).
-  await assertImageQuota(p.provider);
+  await assertImageQuota();
 
   if (p.provider === 'openai') {
     const model = opts.model && IMAGE_MODELS.openai.includes(opts.model) ? opts.model : 'gpt-image-1';

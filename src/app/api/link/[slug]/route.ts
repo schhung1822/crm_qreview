@@ -52,7 +52,7 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
     const html = buildShareOgHtml({
       locale: rec.locale || 'vi',
       title,
-      description: s.locked ? GATE[pickGateLocale(rec.locale)].metaLocked : description,
+      description: s.locked ? GATE[pickGateLocale()].metaLocked : description,
       image,
       pageUrl: `${base}/${link.slug}`,
       siteName: b.sourceText || undefined,
@@ -75,7 +75,7 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const html = buildShareOgHtml({
     locale: report.locale || 'vi',
     title,
-    description: s.locked ? GATE[pickGateLocale(report.locale)].metaLocked : description,
+    description: s.locked ? GATE[pickGateLocale()].metaLocked : description,
     image,
     pageUrl: `${base}/${link.slug}`,
     siteName: b.sourceText || undefined,

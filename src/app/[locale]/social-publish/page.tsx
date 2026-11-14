@@ -17,10 +17,16 @@ import { useLocale } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialImageProcessingFields } from '@/components/SocialImageProcessingFields';
+import { SocialPostTypeSelect } from '@/components/SocialPostTypeSelect';
 import { SocialTextOverlayFields } from '@/components/SocialTextOverlayFields';
 import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
 import type { SocialProvider } from '@/lib/connection-providers';
 import type { SocialMediaType } from '@/lib/social-publishing';
+import {
+  DEFAULT_SOCIAL_POST_TYPE,
+  socialPostTypeOf,
+  type SocialPostType,
+} from '@/lib/social-publishing/post-type';
 import {
   ALL_SOCIAL_COMPOSER_TYPES,
   composerTypeMediaType,
@@ -141,6 +147,7 @@ export default function SocialPublishPage() {
   const [imageLogoUrl, setImageLogoUrl] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [articleSource, setArticleSource] = useState('');
+  const [postType, setPostType] = useState<SocialPostType>(DEFAULT_SOCIAL_POST_TYPE);
   const [urlSource, setUrlSource] = useState('');
   const [affiliateLinksText, setAffiliateLinksText] = useState('');
   const [privacy, setPrivacy] = useState('SELF_ONLY');
@@ -213,6 +220,7 @@ export default function SocialPublishPage() {
             linkUrl?: string;
             articleSource?: string;
             urlSource?: string;
+            type?: number;
             affiliateLinks?: string[];
             imageProcessing?: {
               enabled?: boolean;
@@ -240,6 +248,7 @@ export default function SocialPublishPage() {
           setImageOverlayText(first.imageProcessing?.overlayText || '');
           setLinkUrl(first.linkUrl || '');
           setArticleSource(first.articleSource || '');
+          setPostType(socialPostTypeOf(first.type));
           setUrlSource(first.urlSource || '');
           setAffiliateLinksText((first.affiliateLinks ?? []).join('\n'));
           setImageProcessingEnabled(first.imageProcessing?.enabled !== false);
@@ -436,6 +445,7 @@ export default function SocialPublishPage() {
           linkUrl: linkUrl.trim() || undefined,
           articleSource: articleSource.trim() || undefined,
           urlSource: urlSource.trim() || undefined,
+          type: postType,
           affiliateLinks: affiliateLinks.length ? affiliateLinks : undefined,
           privacy: selectedConnections.some(
             (connection) => connection.provider === 'tiktok',
@@ -578,6 +588,7 @@ export default function SocialPublishPage() {
                 autoComplete="off"
                 helpText="Bắt buộc đối với YouTube; tùy chọn ở nền tảng khác."
               />
+              <SocialPostTypeSelect value={postType} onChange={setPostType} />
               <TextField
                 label="Nguồn bài viết (tùy chọn)"
                 value={articleSource}

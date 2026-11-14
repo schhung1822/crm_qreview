@@ -264,7 +264,7 @@ export default function EditorPage() {
         /* bỏ qua */
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [providers]);
 
   // Lưu lựa chọn (sau khi đã khôi phục) để dùng cho lần sau. CHỈ lưu khi ĐÃ chọn AI (aiProvider
@@ -509,7 +509,7 @@ export default function EditorPage() {
       window.removeEventListener('scroll', hide, true);
       window.removeEventListener('resize', hide);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   // Ảnh AI - style lấy từ Cài đặt ảnh AI; ở đây chỉnh nhanh tỉ lệ + chọn AI/model ảnh.

@@ -7,6 +7,7 @@ import type { ConnectionRecord } from '../../store/connections';
 import type { KeywordSetRecord } from '../../store/keywordsets';
 import type { PlanRecord } from '../../store/plans';
 import type { SocialPostRecord } from '../../store/social-posts';
+import { socialPostTypeOf } from '../../social-publishing/post-type';
 import { sourceKey, sourceLabel } from '../../social-publishing/source';
 import { mutateJson, readJson } from '../json-store';
 import {
@@ -191,6 +192,8 @@ function newestFirst(rows: SocialPostRecord[]): SocialPostRecord[] {
 }
 
 function matchesFilter(post: SocialPostRecord, filter: SocialPostFilter): boolean {
+  // Bản ghi JSON cũ chưa có type → coi như chuyên mục mặc định (giống DEFAULT 1 ở DB).
+  if (filter.type && socialPostTypeOf(post.type) !== filter.type) return false;
   if (filter.provider && post.provider !== filter.provider) return false;
   if (filter.status && post.status !== filter.status) return false;
   if (filter.sourceKey) {
@@ -226,10 +229,11 @@ const socialPostsRepo: SocialPostsRepo = {
   async since(createdAtIso) {
     return newestFirst((await allSocialPosts()).filter((row) => row.createdAt >= createdAtIso));
   },
-  async sources() {
+  async sources(type) {
     const counts = new Map<string, { label: string; count: number }>();
     let missing = 0;
     for (const post of await allSocialPosts()) {
+      if (type && socialPostTypeOf(post.type) !== type) continue;
       const key = sourceKey(post.articleSource);
       if (!key) {
         missing += 1;

@@ -176,7 +176,7 @@ export default function OptimizePage() {
     } catch {
       /* bỏ qua */
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 // Bảng GIÁ DỰ KIẾN (USD / 1 triệu token) cho các model phổ biến - để ước tính chi phí.
 // Giá tham khảo công khai, CÓ THỂ LỖI THỜI; chỉ mang tính ước lượng (đánh dấu "dự kiến").
 // Khi không khớp model → trả null (UI hiển thị "-").
+import { KIE_MODELS } from './kie-models';
 
 export interface ModelPrice {
   in: number; // USD / 1M token vào
@@ -41,6 +42,12 @@ const TABLE: Array<{ provider?: string; match: RegExp; price: ModelPrice }> = [
   { provider: 'qwen', match: /plus|qwen/i, price: { in: 0.4, out: 1.2 } },
   // MiniMax
   { provider: 'minimax', match: /text-01|abab|minimax/i, price: { in: 0.2, out: 1.1 } },
+  // kie.ai (cổng giá rẻ) — giá đồng bộ với danh mục ở kie-models.ts.
+  ...KIE_MODELS.map((model) => ({
+    provider: 'kie',
+    match: new RegExp(`^${model.id}$`),
+    price: model.price,
+  })),
 ];
 
 // Giá MẶC ĐỊNH theo provider (khi model không khớp pattern cụ thể nào, vd model mới ra).

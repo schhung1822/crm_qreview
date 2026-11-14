@@ -1585,7 +1585,7 @@ describe('xuất style thương hiệu (Markdown + Prompt)', () => {
     const labels = new Proxy({ promptIntro: 'INTRO Thương hiệu X' } as Record<string, string>, {
       get: (t, k) => t[k as string] ?? `[${String(k)}]`,
     });
-    const pr = buildStylePrompt(profile, labels, 'Thương hiệu X');
+    const pr = buildStylePrompt(profile, labels);
     expect(pr.startsWith('INTRO Thương hiệu X')).toBe(true);
     expect(pr.trimEnd().endsWith('[promptOutro]')).toBe(true);
     expect(pr).toContain('[toneOfVoice]: Thân mật, hài hước nhẹ.');

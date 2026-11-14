@@ -26,6 +26,6 @@ export const GATE: Record<'vi', GateStr> = {
   },
 };
 
-export function pickGateLocale(_locale?: string): 'vi' {
+export function pickGateLocale(): 'vi' {
   return 'vi';
 }

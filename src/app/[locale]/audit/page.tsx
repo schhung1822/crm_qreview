@@ -166,7 +166,7 @@ export default function AuditPage() {
     } catch {
       /* dữ liệu hỏng/không đọc được → bỏ qua, coi như chưa quét */
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   // Lưu lại mỗi khi có báo cáo (và khi đổi thiết lập) để back là còn nguyên.

@@ -21,7 +21,7 @@ import {
   researchPrompt,
   writeArticlePrompt,
 } from './prompts';
-import { renderPrompt, renderUser } from './prompt-store';
+import { renderPrompt } from './prompt-store';
 
 // Giọng thương hiệu của biz đang hoạt động (brand voice) - nhét vào prompt viết/tối ưu/bản địa
 // hóa. Đọc lỗi/không có biz → undefined (không áp), không làm hỏng luồng sinh nội dung.

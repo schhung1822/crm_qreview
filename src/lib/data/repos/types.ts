@@ -8,6 +8,7 @@ import type { ConnectionRecord } from '../../store/connections';
 import type { ImageConfig } from '../../store/image-config';
 import type { KeywordSetRecord } from '../../store/keywordsets';
 import type { PlanRecord } from '../../store/plans';
+import type { SocialPostType } from '../../social-publishing/post-type';
 import type { SocialPostRecord } from '../../store/social-posts';
 
 export interface SessionRow {
@@ -65,6 +66,8 @@ export interface PlansRepo {
 
 // Bộ lọc bài đăng mạng xã hội. Rỗng = không lọc theo tiêu chí đó.
 export interface SocialPostFilter {
+  // Chuyên mục (cột type): 1 = tin công nghệ, 2 = tin kinh tế, chính trị.
+  type?: SocialPostType;
   provider?: string;
   status?: string;
   // Khóa nguồn (xem lib/social-publishing/source.ts). NO_SOURCE_KEY = chỉ lấy bài CHƯA có nguồn.
@@ -91,7 +94,8 @@ export interface SocialPostsRepo {
   page(filter: SocialPostFilter, limit: number, offset: number): Promise<SocialPostPage>;
   batch(id: string): Promise<SocialPostRecord[]>;
   since(createdAtIso: string): Promise<SocialPostRecord[]>;
-  sources(): Promise<{ rows: SocialPostSource[]; missing: number }>;
+  // type: chỉ đếm nguồn trong một chuyên mục (bỏ trống = mọi chuyên mục).
+  sources(type?: SocialPostType): Promise<{ rows: SocialPostSource[]; missing: number }>;
   insertMany(records: SocialPostRecord[]): Promise<void>;
   remove(id: string): Promise<void>;
   count(): Promise<number>;

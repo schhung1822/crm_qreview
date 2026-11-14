@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth/current';
-import { getArticle, updateArticleFields } from '@/lib/store/articles';
+import { updateArticleFields } from '@/lib/store/articles';
 
 export const dynamic = 'force-dynamic';
 

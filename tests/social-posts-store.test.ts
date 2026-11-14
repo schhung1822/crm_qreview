@@ -11,8 +11,11 @@ import {
   listSocialPostSources,
   listSocialPostsSince,
   countSocialPosts,
+  findDuplicateSocialPost,
+  vnDayRange,
   type SocialPostInput,
 } from '@/lib/store/social-posts';
+import { parseSocialPostType, socialPostTypeOf } from '@/lib/social-publishing/post-type';
 
 let dir: string;
 const prevData = process.env.DATA_DIR;
@@ -134,5 +137,73 @@ describe('kho bài đăng mạng xã hội', () => {
     const records = await addSocialPosts([post(), post({ connectionId: 'c2' })]);
     await deleteSocialPost(records[0].id);
     expect(await countSocialPosts()).toBe(1);
+  });
+
+  it('type mặc định là 1 (tin công nghệ) và lọc được theo chuyên mục', async () => {
+    const [tech] = await addSocialPosts([post({ articleSource: 'https://vnexpress.net/a' })]);
+    expect(tech.type).toBe(1);
+    await addSocialPosts([post({ type: 2, articleSource: 'Báo Tuổi Trẻ' })]);
+    await addSocialPosts([post({ type: 2, articleSource: 'Báo Tuổi Trẻ' })]);
+
+    expect((await listSocialPostPage({ type: 1 })).totalBatches).toBe(1);
+    expect((await listSocialPostPage({ type: 2 })).totalBatches).toBe(2);
+    expect((await listSocialPostPage({})).totalBatches).toBe(3);
+
+    const economy = await listSocialPostSources(2);
+    expect(economy.sources.map((row) => `${row.key}:${row.count}`)).toEqual(['báo tuổi trẻ:2']);
+  });
+});
+
+describe('chuyên mục bài đăng (type)', () => {
+  it('chỉ nhận 1 hoặc 2, dạng số hoặc chuỗi', () => {
+    expect(parseSocialPostType(1)).toBe(1);
+    expect(parseSocialPostType('2')).toBe(2);
+    expect(parseSocialPostType(' 2 ')).toBe(2);
+    expect(parseSocialPostType(3)).toBeUndefined();
+    expect(parseSocialPostType('abc')).toBeUndefined();
+    expect(parseSocialPostType(undefined)).toBeUndefined();
+    expect(socialPostTypeOf(null)).toBe(1);
+  });
+});
+
+describe('chống tin trùng (ngày + nguồn + tiêu đề)', () => {
+  it('ngày tính theo giờ Việt Nam (UTC+7)', () => {
+    // 18:30 UTC ngày 9/10 = 01:30 ngày 10/10 giờ VN.
+    const { start, end } = vnDayRange(new Date('2026-10-09T18:30:00Z'));
+    expect(start.toISOString()).toBe('2026-10-09T17:00:00.000Z');
+    expect(end.toISOString()).toBe('2026-10-10T17:00:00.000Z');
+  });
+
+  it('trùng khi cùng ngày, cùng nguồn và cùng tiêu đề', async () => {
+    const [existing] = await addSocialPosts([
+      post({ title: 'Apple ra mắt iPhone mới', articleSource: 'https://vnexpress.net/a' }),
+    ]);
+    const found = await findDuplicateSocialPost({
+      title: '  apple  ra mắt IPHONE mới ',
+      // Nguồn URL gom theo domain → link khác nhưng cùng site vẫn là cùng nguồn.
+      articleSource: 'https://www.vnexpress.net/b',
+    });
+    expect(found?.id).toBe(existing.id);
+  });
+
+  it('không trùng khi khác nguồn, khác tiêu đề, khác ngày hoặc không có tiêu đề', async () => {
+    await addSocialPosts([post({ title: 'Tin A', articleSource: 'Tinh Te' })]);
+    expect(await findDuplicateSocialPost({ title: 'Tin A', articleSource: 'Genk' })).toBeNull();
+    expect(await findDuplicateSocialPost({ title: 'Tin B', articleSource: 'Tinh Te' })).toBeNull();
+    expect(
+      await findDuplicateSocialPost({
+        title: 'Tin A',
+        articleSource: 'Tinh Te',
+        at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+      }),
+    ).toBeNull();
+    await addSocialPosts([post({ articleSource: 'Tinh Te' })]);
+    expect(await findDuplicateSocialPost({ title: '', articleSource: 'Tinh Te' })).toBeNull();
+  });
+
+  it('bài không ghi nguồn chỉ trùng với bài cũng không ghi nguồn', async () => {
+    await addSocialPosts([post({ title: 'Tin C' })]);
+    expect(await findDuplicateSocialPost({ title: 'Tin C' })).not.toBeNull();
+    expect(await findDuplicateSocialPost({ title: 'Tin C', articleSource: 'Genk' })).toBeNull();
   });
 });

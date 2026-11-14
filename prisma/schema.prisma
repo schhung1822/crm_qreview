@@ -172,6 +172,8 @@ model SocialPost {
   articleSourceKey  String?
   // Link bài viết nguồn tham khảo. CHỈ lưu để tra cứu nội bộ, không gửi lên mạng xã hội.
   urlSource         String?  @db.Text
+  // Chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị (xem lib/social-publishing/post-type.ts).
+  type              Int      @default(1)
   affiliateLinks    Json?
   providerPostId    String?  @db.Text
   publishedUrl      String?  @db.Text
@@ -186,6 +188,7 @@ model SocialPost {
   @@index([status])
   @@index([provider])
   @@index([articleSourceKey])
+  @@index([type])
 }
 
 model Comment {

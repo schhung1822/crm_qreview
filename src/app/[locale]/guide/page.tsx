@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Card, InlineStack, Page, Text, TextField } from '@shopify/polaris';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { Icon } from '@shopify/polaris';
 import { SearchIcon } from '@/components/icons';
@@ -70,10 +70,9 @@ function parseSections(md: string): { intro: string; sections: Section[] } {
 export default function GuidePage() {
   const t = useTranslations('guide');
   const common = useTranslations('common');
-  const locale = useLocale();
   const [query, setQuery] = useState('');
 
-  const { intro, sections } = useMemo(() => parseSections(getUserGuideMd(locale)), [locale]);
+  const { intro, sections } = useMemo(() => parseSections(getUserGuideMd()), []);
   const introHtml = useMemo(() => markdownToHtml(intro), [intro]);
 
   const q = query.trim().toLowerCase();

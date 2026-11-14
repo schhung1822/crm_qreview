@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/lib/ai/image-store', () => ({ saveGeneratedImage: vi.fn() }));
 vi.mock('../src/lib/base-url', () => ({
   requestBaseUrl: () => 'https://app.example.com',
+  isLocalRequest: () => false,
 }));
 vi.mock('../src/lib/security/safe-fetch', () => ({ safeFetchBuffer: vi.fn() }));
 
@@ -14,8 +15,11 @@ import {
   SOCIAL_IMAGE_TEXT_LOGO_MAX_WIDTH_RATIO,
   SOCIAL_IMAGE_TEXT_MAX_OUTPUT_ASPECT_RATIO,
   SOCIAL_IMAGE_TEXT_MAX_LENGTH,
+  SOCIAL_IMAGE_TEXT_MAX_LINES,
   SOCIAL_IMAGE_TEXT_MIN_OUTPUT_ASPECT_RATIO,
   normalizeSocialImageText,
+  pickSocialImageTextFit,
+  socialImageTextLineOptions,
   socialImageTextLines,
   validateSocialImageTextInput,
 } from '../src/lib/social-publishing/image-overlay';
@@ -181,22 +185,23 @@ describe('social image text layout', () => {
     ).toBeNull();
   });
 
-  it('chuẩn hóa, giới hạn ký tự và chia tối đa ba dòng', () => {
+  it('chuẩn hóa, giới hạn 150 ký tự và chia tối đa bốn dòng', () => {
     const source = `  Đây   là tiêu đề tiếng Việt 😀 ${'nội dung '.repeat(30)}  `;
     const normalized = normalizeSocialImageText(source);
     const lines = socialImageTextLines(source);
 
+    expect(SOCIAL_IMAGE_TEXT_MAX_LENGTH).toBe(150);
     expect(Array.from(normalized)).toHaveLength(SOCIAL_IMAGE_TEXT_MAX_LENGTH);
     expect(normalized).not.toMatch(/\s{2,}/);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(SOCIAL_IMAGE_TEXT_MAX_LINES);
     expect(lines.join(' ')).toBe(normalized);
   });
 
-  it('ngắt từ hoặc URL quá dài để không tràn khỏi ba dòng', () => {
+  it('ngắt từ hoặc URL quá dài để không tràn khỏi bốn dòng', () => {
     const source = 'a'.repeat(SOCIAL_IMAGE_TEXT_MAX_LENGTH);
     const lines = socialImageTextLines(source);
 
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(SOCIAL_IMAGE_TEXT_MAX_LINES);
     expect(lines.every((line) => Array.from(line).length <= 40)).toBe(true);
     expect(lines.join('')).toBe(source);
   });
@@ -309,7 +314,7 @@ describe('social image text layout', () => {
     }
   });
 
-  it('tự giảm cỡ chữ để nội dung luôn nằm trong vùng an toàn tối đa ba dòng', async () => {
+  it('tự giảm cỡ chữ để nội dung luôn nằm trong vùng an toàn tối đa bốn dòng', async () => {
     const shortText = await renderSocialImageTextLayer('Tiêu đề ngắn', 1080, 324);
     const longText = await renderSocialImageTextLayer(
       'W'.repeat(SOCIAL_IMAGE_TEXT_MAX_LENGTH),
@@ -318,12 +323,41 @@ describe('social image text layout', () => {
     );
 
     expect(shortText.lines).toHaveLength(1);
-    expect(longText.lines).toHaveLength(3);
+    expect(longText.lines).toHaveLength(SOCIAL_IMAGE_TEXT_MAX_LINES);
     expect(longText.fontSize).toBeLessThan(shortText.fontSize);
     for (const layer of [shortText, longText]) {
       expect(layer.width).toBeLessThanOrEqual(layer.textWidth);
       expect(layer.height).toBeLessThanOrEqual(layer.textHeight);
     }
+  });
+
+  it('liệt kê các cách chia 1 → 4 dòng, bỏ cách không đủ chữ để chia', () => {
+    const long = 'Bỏ việc, bán nhà, nợ hơn 12 tỷ đồng: Bi kịch của triệu phú đi tìm người ngoài';
+    expect(socialImageTextLineOptions(long).map((lines) => lines.length)).toEqual([1, 2, 3, 4]);
+    for (const lines of socialImageTextLineOptions(long)) {
+      expect(lines.join(' ')).toBe(normalizeSocialImageText(long));
+    }
+    expect(socialImageTextLineOptions('AI')).toEqual([['AI']]);
+    expect(socialImageTextLineOptions('   ')).toEqual([]);
+  });
+
+  it('chọn cỡ chữ lớn nhất; gần ngang nhau (<5%) thì ưu tiên ít dòng hơn', () => {
+    const two = { lines: ['a', 'b'], fontSize: 64 };
+    const three = { lines: ['a', 'b', 'c'], fontSize: 66 };
+    const four = { lines: ['a', 'b', 'c', 'd'], fontSize: 40 };
+    expect(pickSocialImageTextFit([two, three, four])).toBe(two);
+    expect(pickSocialImageTextFit([{ ...two, fontSize: 38 }, three])).toBe(three);
+    expect(pickSocialImageTextFit([])).toBeUndefined();
+  });
+
+  it('ảnh ngang: nội dung dài trải 2 dòng kín bề ngang thay vì 3 dòng hở hai bên', async () => {
+    const text =
+      'Bỏ việc, bán nhà, nợ hơn 12 tỷ đồng: Bi kịch của triệu phú đi tìm người ngoài hành tinh giữa sa mạc vì tin vào AI';
+    const layer = await renderSocialImageTextLayer(text, 1920, 324);
+
+    expect(layer.lines).toHaveLength(2);
+    expect(layer.width / layer.textWidth).toBeGreaterThan(0.9);
+    expect(layer.height).toBeLessThanOrEqual(layer.textHeight);
   });
 
   it('chỉ phủ gradient nhẹ ở mép ảnh và đặt chữ trong dải đen nối thêm', async () => {

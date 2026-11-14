@@ -82,7 +82,6 @@ function LoginInner() {
   const tResetInvalid = t.resetInvalid!;
   const tVerifySent = t.verifySent!;
   const tVerifySendFail = t.verifySendFail!;
-  const tVerifyInvalid = t.verifyInvalid!;
   const tErrUnverified = t.errUnverified!;
   const tBtnResendVerify = t.btnResendVerify!;
 

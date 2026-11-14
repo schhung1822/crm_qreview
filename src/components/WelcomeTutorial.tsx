@@ -23,7 +23,7 @@ export function WelcomeTutorial({ open, onClose }: { open: boolean; onClose: () 
   const locale = useLocale();
   const [step, setStep] = useState(0);
 
-  // 5 bước; nội dung lấy từ i18n để dịch đủ 10 ngôn ngữ.
+  // 5 bước; nội dung lấy từ message catalog để giữ component tách khỏi câu chữ hiển thị.
   const steps = useMemo(
     () =>
       [1, 2, 3, 4, 5].map((n) => ({

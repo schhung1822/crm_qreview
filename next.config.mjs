@@ -77,8 +77,8 @@ const nextConfig = {
   outputFileTracingIncludes: {
     '/term': ['./term.md'],
     '/privacy': ['./privacy.md'],
-    // Sharp/Pango đọc font trực tiếp khi dựng loại nội dung "Ảnh chèn chữ".
-    '/api/social-publish': ['./src/app/fonts/InterVariable.woff2'],
+    // Sharp/Pango đọc font TTF trực tiếp khi dựng loại nội dung "Ảnh chèn chữ".
+    '/api/social-publish': ['./public/fonts/InterOverlay-ExtraBold.ttf'],
   },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

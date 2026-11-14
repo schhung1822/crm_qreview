@@ -10,6 +10,7 @@ import {
   validateSocialImageTextInput,
 } from '@/lib/social-publishing/image-overlay';
 import { processSocialImageUrls } from '@/lib/social-publishing/image-processing';
+import { SOCIAL_POST_TYPES, socialPostTypeOf } from '@/lib/social-publishing/post-type';
 import { graphPermissionMessage, publishSocial } from '@/lib/social-publishing';
 import { getConnectionCreds, setConnectionStatus } from '@/lib/store/connections';
 import {
@@ -34,6 +35,11 @@ const Schema = z.object({
   linkUrl: z.string().max(4000).optional(),
   articleSource: z.string().max(300).optional(),
   urlSource: z.string().max(4000).optional(),
+  // Chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị. Bỏ trống = 1.
+  type: z
+    .number()
+    .refine((value) => (SOCIAL_POST_TYPES as readonly number[]).includes(value))
+    .optional(),
   affiliateLinks: z.array(z.string().max(2000)).max(20).optional(),
   privacy: z
     .enum([
@@ -301,6 +307,7 @@ export async function POST(req: Request) {
         linkUrl: parsed.data.linkUrl,
         articleSource,
         urlSource,
+        type: socialPostTypeOf(parsed.data.type),
         affiliateLinks: affiliateLinks.length ? affiliateLinks : undefined,
         providerPostId: item.ok ? item.result?.id : undefined,
         publishedUrl: item.ok ? item.result?.url : undefined,

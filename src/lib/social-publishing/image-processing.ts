@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import { saveGeneratedImage } from '../ai/image-store';
-import { requestBaseUrl } from '../base-url';
+import { isLocalRequest, requestBaseUrl } from '../base-url';
 import { safeFetchBuffer } from '../security/safe-fetch';
 import {
   SOCIAL_IMAGE_TEXT_COLOR,
@@ -15,6 +15,8 @@ import {
   getSocialImageTextLayout,
   getSocialImageTextMaxFontSize,
   normalizeSocialImageText,
+  pickSocialImageTextFit,
+  socialImageTextLineOptions,
   socialImageTextLines,
   type SocialImageProcessingMode,
 } from './image-overlay';
@@ -256,20 +258,21 @@ function escapePangoMarkup(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+// Font chữ trên ảnh PHẢI là TTF/OTF. Pango dựng glyph qua HarfBuzz — thư viện này không đọc được
+// WOFF/WOFF2, nên nếu dùng InterVariable.woff2 của giao diện thì mọi ký tự thành ô vuông trên
+// server không có font hệ thống (Docker Alpine). Bản TTF này là instance tĩnh của chính
+// InterVariable (wght 800, opsz 32), đặt tên family riêng để Pango luôn chọn đúng file này.
+export const SOCIAL_IMAGE_TEXT_FONT_FILE = path.join('public', 'fonts', 'InterOverlay-ExtraBold.ttf');
+export const SOCIAL_IMAGE_TEXT_FONT_FAMILY = 'Inter Overlay';
+
 async function socialTextFontPath(): Promise<string> {
-  const candidates = [
-    path.join(process.cwd(), 'public', 'fonts', 'InterVariable.woff2'),
-    path.join(process.cwd(), 'src', 'app', 'fonts', 'InterVariable.woff2'),
-  ];
-  for (const candidate of candidates) {
-    try {
-      await fs.access(candidate);
-      return candidate;
-    } catch {
-      // Thử vị trí kế tiếp (dev source hoặc bundle runtime).
-    }
+  const candidate = path.join(process.cwd(), SOCIAL_IMAGE_TEXT_FONT_FILE);
+  try {
+    await fs.access(candidate);
+    return candidate;
+  } catch {
+    throw new Error('Không tìm thấy font Inter để chèn chữ tiếng Việt lên ảnh.');
   }
-  throw new Error('Không tìm thấy font Inter để chèn chữ tiếng Việt lên ảnh.');
 }
 
 export interface RenderedSocialImageTextLayer {
@@ -283,8 +286,9 @@ export interface RenderedSocialImageTextLayer {
 }
 
 /**
- * Render chữ ở cỡ lớn nhất còn nằm trọn trong vùng an toàn. Việc chia dòng được
- * thực hiện trước để luôn có tối đa ba dòng; vòng lặp này chỉ co/phóng cỡ chữ.
+ * Render chữ ở cỡ lớn nhất còn nằm trọn trong vùng an toàn. Thử mọi cách chia 1 → 4 dòng,
+ * mỗi cách tìm cỡ chữ lớn nhất, rồi chọn bằng pickSocialImageTextFit: chữ to nhất, và khi
+ * gần ngang nhau thì ít dòng hơn để chữ trải kín bề ngang (không chừa trống hai bên).
  */
 export async function renderSocialImageTextLayer(
   text: string,
@@ -294,7 +298,6 @@ export async function renderSocialImageTextLayer(
   const normalized = normalizeSocialImageText(text);
   if (!normalized) throw new Error('Vui lòng nhập chữ hiển thị trên ảnh.');
 
-  const lines = socialImageTextLines(normalized);
   const textWidth = Math.max(
     1,
     Math.round(canvasWidth * SOCIAL_IMAGE_TEXT_TEXT_WIDTH_RATIO),
@@ -304,15 +307,15 @@ export async function renderSocialImageTextLayer(
     Math.round(bandHeight * SOCIAL_IMAGE_TEXT_TEXT_HEIGHT_RATIO),
   );
   const fontfile = await socialTextFontPath();
-  const markup = `<span foreground="${SOCIAL_IMAGE_TEXT_COLOR}" weight="800">${lines
-    .map(escapePangoMarkup)
-    .join('\n')}</span>`;
+  const maximumFontSize = getSocialImageTextMaxFontSize(canvasWidth, bandHeight);
 
-  const renderAtFontSize = (fontSize: number) =>
+  const renderAtFontSize = (lines: string[], fontSize: number) =>
     sharp({
       text: {
-        text: markup,
-        font: `Inter ${fontSize}`,
+        text: `<span foreground="${SOCIAL_IMAGE_TEXT_COLOR}" weight="800">${lines
+          .map(escapePangoMarkup)
+          .join('\n')}</span>`,
+        font: `${SOCIAL_IMAGE_TEXT_FONT_FAMILY} ${fontSize}`,
         fontfile,
         align: 'centre',
         rgba: true,
@@ -323,30 +326,37 @@ export async function renderSocialImageTextLayer(
       .png({ compressionLevel: 9 })
       .toBuffer({ resolveWithObject: true });
 
-  const minimumFontSize = 6;
-  let lowerBound = minimumFontSize;
-  let upperBound = getSocialImageTextMaxFontSize(canvasWidth, bandHeight);
-  let selectedFontSize = minimumFontSize;
-  let selected = await renderAtFontSize(minimumFontSize);
+  const fitLines = async (lines: string[]) => {
+    const minimumFontSize = 6;
+    let lowerBound = minimumFontSize;
+    let upperBound = maximumFontSize;
+    let fontSize = minimumFontSize;
+    let rendered = await renderAtFontSize(lines, minimumFontSize);
 
-  while (lowerBound <= upperBound) {
-    const candidateFontSize = Math.floor((lowerBound + upperBound) / 2);
-    const candidate = await renderAtFontSize(candidateFontSize);
-    if (candidate.info.width <= textWidth && candidate.info.height <= textHeight) {
-      selected = candidate;
-      selectedFontSize = candidateFontSize;
-      lowerBound = candidateFontSize + 1;
-    } else {
-      upperBound = candidateFontSize - 1;
+    while (lowerBound <= upperBound) {
+      const candidateFontSize = Math.floor((lowerBound + upperBound) / 2);
+      const candidate = await renderAtFontSize(lines, candidateFontSize);
+      if (candidate.info.width <= textWidth && candidate.info.height <= textHeight) {
+        rendered = candidate;
+        fontSize = candidateFontSize;
+        lowerBound = candidateFontSize + 1;
+      } else {
+        upperBound = candidateFontSize - 1;
+      }
     }
-  }
+    return { lines, fontSize, rendered };
+  };
+
+  const fits = [];
+  for (const lines of socialImageTextLineOptions(normalized)) fits.push(await fitLines(lines));
+  const selected = pickSocialImageTextFit(fits) ?? (await fitLines(socialImageTextLines(normalized)));
 
   return {
-    data: selected.data,
-    width: selected.info.width,
-    height: selected.info.height,
-    fontSize: selectedFontSize,
-    lines,
+    data: selected.rendered.data,
+    width: selected.rendered.info.width,
+    height: selected.rendered.info.height,
+    fontSize: selected.fontSize,
+    lines: selected.lines,
     textWidth,
     textHeight,
   };
@@ -499,6 +509,13 @@ export async function processSocialImageUrl(
   ) {
     throw new Error(
       'Để đăng ảnh đã xử lý, APP_URL phải là URL HTTPS công khai để mạng xã hội tải được ảnh từ /generated.',
+    );
+  }
+  // Chạy local + APP_URL trỏ server thật: ảnh ghi ra đĩa máy local nhưng URL gửi cho mạng xã hội
+  // lại trỏ tới server → server trả 404, Meta báo "Không tải được file phương tiện" (subcode 2207052).
+  if (isLocalRequest(req)) {
+    throw new Error(
+      `Bạn đang chạy app ở máy local nhưng APP_URL trỏ tới ${publicBase.origin}. Ảnh đã xử lý chỉ được lưu trên máy này nên mạng xã hội không tải được. Hãy đăng từ server thật (${publicBase.origin}), hoặc dùng tunnel HTTPS (cloudflared/ngrok) trỏ về máy local và đặt APP_URL bằng URL tunnel đó.`,
     );
   }
   const original = await safeFetchBuffer(url, { timeoutMs: 60_000 }, 25 * 1024 * 1024);

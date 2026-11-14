@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clearRateLimit,
   clientIp,
@@ -33,16 +33,17 @@ describe('rateLimit (in-memory)', () => {
   });
 
   it('cửa sổ hết hạn → đếm lại từ đầu', () => {
-    const k = `t:window:${Math.random()}`;
-    expect(rateLimit(k, 1, 1).ok).toBe(true); // mở cửa sổ 1ms
-    expect(rateLimit(k, 1, 1).ok).toBe(false); // ngay lập tức: chặn
-    // Sau khi cửa sổ 1ms trôi qua, phải cho qua lại.
-    return new Promise<void>((res) => {
-      setTimeout(() => {
-        expect(rateLimit(k, 1, 60_000).ok).toBe(true);
-        res();
-      }, 5);
-    });
+    vi.useFakeTimers();
+    try {
+      const k = `t:window:${Math.random()}`;
+      vi.setSystemTime(1_000_000);
+      expect(rateLimit(k, 1, 1_000).ok).toBe(true);
+      expect(rateLimit(k, 1, 1_000).ok).toBe(false);
+      vi.setSystemTime(1_001_001);
+      expect(rateLimit(k, 1, 60_000).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

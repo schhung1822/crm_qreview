@@ -3,7 +3,7 @@
 Web app tối ưu **SEO** (Search Engine Optimization) và **GEO** (Generative Engine
 Optimization): nghiên cứu từ khóa → lên content plan → viết/sửa bài bằng AI → đăng tự
 động lên **WordPress, Wix và Shopify**. Giao diện kiểu Shopify (Polaris, font Inter),
-**đa ngôn ngữ** (10 ngôn ngữ) cho cả app lẫn nội dung.
+hiện dùng **tiếng Việt**.
 
 ## Bắt đầu nhanh (không cần cài database)
 
@@ -42,8 +42,8 @@ lưu **mã hóa AES-256-GCM** ở `.data/` (gitignored), chỉ xử lý phía se
 > [docs/UI-GUIDELINES.md](docs/UI-GUIDELINES.md). Mockup tĩnh: `mockups/index.html`.
 
 ## Tech stack
-Next.js 14 (App Router, TS) · Shopify Polaris · next-intl · Prisma + PostgreSQL ·
-Anthropic Claude · DataForSEO · Zod.
+Next.js 16 (App Router, TS) · Shopify Polaris · next-intl · Prisma + MySQL ·
+AI đa nhà cung cấp · DataForSEO · Zod.
 
 ## Chạy nhanh (không cần DB hay API key)
 
@@ -52,9 +52,8 @@ npm install
 npm run dev      # http://localhost:3000 → tự chuyển /vi/dashboard
 ```
 
-App chạy ngay bằng **dữ liệu seed in-memory** (`src/lib/data`). Mọi tích hợp ngoài
-(Claude, DataForSEO, WordPress, Wix) đều **graceful-degrade**: thiếu key → dùng mock,
-giao diện vẫn hoạt động. Kiểm tra trạng thái tích hợp: `GET /api/health`.
+Mặc định app có thể chạy với dữ liệu JSON trong `.data/`. Khi triển khai nhiều instance,
+dùng `STORAGE_DRIVER=prisma` cùng MySQL. Kiểm tra trạng thái tích hợp: `GET /api/health`.
 
 ## Bật tính năng thật
 
@@ -64,7 +63,7 @@ Copy `.env.example` → `.env.local` và điền:
 |------|----------|
 | `ANTHROPIC_API_KEY` | Viết/bản địa hóa bài bằng Claude |
 | `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | Số liệu từ khóa thật |
-| `DATABASE_URL` | PostgreSQL (Prisma) |
+| `DATABASE_URL` | MySQL của CRM (Prisma) |
 | `ENCRYPTION_KEY` | Mã hóa credential CMS (AES-256-GCM) — `openssl rand -base64 32` |
 
 Khởi tạo DB:
@@ -79,20 +78,18 @@ npm run prisma:migrate    # cần DATABASE_URL
 ```
 src/
 ├── app/
-│   ├── [locale]/          # 10 trang UI (Polaris): dashboard, keywords, plan,
-│   │                      #   editor, optimize, translations, publish, calendar,
-│   │                      #   reports, connections
+│   ├── [locale]/          # UI Polaris: dashboard, SEO/content, social và Qreview
 │   └── api/               # keywords, articles, articles/score, publish, health
 ├── components/            # AppFrame (Polaris shell), icons SVG, ui helpers
-├── i18n/                  # next-intl: config (10 locale) + request; middleware ở gốc
+├── i18n/                  # next-intl: cấu hình tiếng Việt + request; proxy ở gốc
 ├── lib/
-│   ├── ai/                # Claude wrapper + prompts (versioned) + content gen
+│   ├── ai/                # AI providers + prompts (versioned) + content gen
 │   ├── keywords/          # KeywordProvider: DataForSEO + mock
 │   ├── seo/ · geo/        # Chấm điểm theo checklist (hàm thuần, testable)
 │   ├── cms/               # CmsAdapter: WordPress + Wix + hreflang
 │   ├── crypto.ts          # AES-256-GCM cho credential
-│   └── data/              # Seed + data layer (thay bằng Prisma khi có DB)
-└── messages/              # i18n UI: 10 file locale đầy đủ & đồng bộ (check:i18n)
+│   └── data/              # Data layer file/Prisma
+└── messages/              # i18n UI tiếng Việt
 ```
 
 ## Lệnh
@@ -102,18 +99,16 @@ npm run dev          # dev server
 npm run build        # build production
 npm run typecheck    # tsc --noEmit
 npm run lint         # ESLint
-npm run check:i18n   # kiểm tra 10 file message đồng bộ
 npm test             # Vitest
 npm run worker       # worker lịch đăng (cần CRON_SECRET)
 npm run prisma:studio
 ```
 
-Trước khi mở PR, chạy đủ 4 cổng: `npm run typecheck && npm run lint && npm run check:i18n && npm test`.
+Trước khi mở PR: `npm run typecheck && npm run lint && npm test && npm run build`.
 
 ## Nguyên tắc bất biến
 
-- **Đa ngôn ngữ là tham số bậc nhất** ở mọi bước; không dịch máy từ khóa — mỗi locale
-  nghiên cứu riêng theo thị trường.
+- UI hiện chỉ hỗ trợ locale `vi`; nội dung vẫn mang locale để phục vụ quy trình xuất bản.
 - **Mọi thay đổi lên site thật cần preview + xác nhận** (`/api/publish` mặc định
   dry-run; `confirm=true` mới ghi). Sửa bài cũ tạo `Revision` trước.
 - **Icon luôn là SVG** (xem `src/components/icons.tsx`), không dùng emoji/ký tự làm icon.
@@ -122,13 +117,10 @@ Trước khi mở PR, chạy đủ 4 cổng: `npm run typecheck && npm run lint 
 ## Trạng thái
 
 Kiến trúc + UI + lib chạy được, có **test Vitest** cho scoring/parser/adapter, JSON‑LD
-structured data khi đăng, và **worker lịch đăng** (`PublishJob`). Các bước tiếp theo để
-lên production: nối Prisma thật vào `src/lib/data`, hoàn thiện luồng OAuth/Media của Wix,
-và tích hợp dữ liệu hiệu suất (Google Search Console) cho gợi ý tối ưu.
+structured data khi đăng, Prisma/MySQL và **worker lịch đăng** (`PublishJob`).
 
 ## Đóng góp & giấy phép
 
-- Hướng dẫn đóng góp: [CONTRIBUTING.md](CONTRIBUTING.md) (setup, 4 cổng kiểm tra, quy
-  tắc i18n 10 ngôn ngữ).
+- Hướng dẫn đóng góp: [CONTRIBUTING.md](CONTRIBUTING.md) (setup và các cổng kiểm tra).
 - Báo lỗ hổng bảo mật: [SECURITY.md](SECURITY.md) (riêng tư, không mở issue công khai).
 - Giấy phép: **[MIT](LICENSE)**.

@@ -34,7 +34,7 @@ const VI_FALLBACK: SocialImageTextCopy = {
     'Phần này đi kèm bài đăng trên mạng xã hội và không được chèn lên ảnh. Nội dung cần chèn vào ảnh được nhập ở mục bên dưới.',
   overlayLabel: 'Nội dung chèn lên ảnh',
   overlayHelp:
-    'Tối đa {max} ký tự và 3 dòng. Hệ thống tự ngắt dòng, căn giữa và điều chỉnh cỡ chữ.',
+    'Tối đa {max} ký tự và 4 dòng. Hệ thống tự ngắt dòng, căn giữa và điều chỉnh cỡ chữ.',
   overlayRequired: 'Nhập nội dung cần chèn lên ảnh.',
   logoLabel: 'URL logo (không bắt buộc)',
   logoPlaceholder: 'Để trống để dùng logo Qreview',

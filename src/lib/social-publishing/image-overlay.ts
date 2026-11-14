@@ -1,7 +1,8 @@
 export const SOCIAL_IMAGE_TEXT_MODE = 'text-overlay' as const;
 export const SOCIAL_IMAGE_TEXT_COMPOSER_TYPE = 'image-text' as const;
-export const SOCIAL_IMAGE_TEXT_MAX_LENGTH = 120;
-export const SOCIAL_IMAGE_TEXT_MAX_LINES = 3;
+export const SOCIAL_IMAGE_TEXT_MAX_LENGTH = 150;
+/** Khoảng 40 ký tự mỗi dòng: 150 ký tự vẫn đủ chỗ mà không phải ép chữ quá nhỏ. */
+export const SOCIAL_IMAGE_TEXT_MAX_LINES = 4;
 /** Chiều cao dải đen so với chiều cao phần ảnh gốc. */
 export const SOCIAL_IMAGE_TEXT_BAND_RATIO = 0.3;
 /** Phần mép dưới ảnh gốc được dùng để chuyển mờ sang dải đen. */
@@ -138,17 +139,18 @@ export function getSocialImageTextMaxFontSize(
 }
 
 /**
- * Chia nội dung thành tối đa ba dòng gần cân bằng. Renderer vẫn tự co chữ theo khung,
+ * Chia nội dung thành tối đa bốn dòng gần cân bằng. Renderer vẫn tự co chữ theo khung,
  * nên dòng chứa một từ rất dài cũng không vượt ra ngoài ảnh.
+ * lineCount bỏ trống = số dòng mặc định theo độ dài (~40 ký tự/dòng).
  */
-export function socialImageTextLines(value: string): string[] {
+export function socialImageTextLines(value: string, lineCount?: number): string[] {
   const normalized = normalizeSocialImageText(value);
   if (!normalized) return [];
 
   const characters = Array.from(normalized);
   const desiredLineCount = Math.min(
     SOCIAL_IMAGE_TEXT_MAX_LINES,
-    Math.max(1, Math.ceil(characters.length / 40)),
+    Math.max(1, Math.floor(lineCount ?? Math.ceil(characters.length / 40))),
   );
   if (desiredLineCount === 1) return [normalized];
 
@@ -168,7 +170,7 @@ export function socialImageTextLines(value: string): string[] {
     let closestDistance = Math.ceil(targetLength / 2);
 
     // Ưu tiên ngắt ở khoảng trắng gần điểm cân bằng. Nếu là một từ/URL quá dài thì
-    // ngắt theo ký tự để preview và ảnh thật vẫn luôn nằm trong tối đa ba dòng.
+    // ngắt theo ký tự để preview và ảnh thật vẫn luôn nằm trong tối đa bốn dòng.
     for (let index = 1; index < remainingCharacters.length - 1; index++) {
       if (remainingCharacters[index] !== ' ') continue;
       const distance = Math.abs(index - targetLength);
@@ -183,4 +185,46 @@ export function socialImageTextLines(value: string): string[] {
   }
 
   return lines.filter(Boolean).slice(0, SOCIAL_IMAGE_TEXT_MAX_LINES);
+}
+
+/**
+ * Mọi cách chia dòng ứng viên (1 → 4 dòng, bỏ cách trùng). Renderer và preview đo cỡ chữ
+ * lớn nhất cho TỪNG cách rồi chọn bằng pickSocialImageTextFit — thay vì cố định số dòng theo
+ * độ dài, vốn để lại khoảng trống lớn hai bên khi dải chữ thấp mà rộng (ảnh ngang).
+ */
+export function socialImageTextLineOptions(value: string): string[][] {
+  const normalized = normalizeSocialImageText(value);
+  if (!normalized) return [];
+  const options: string[][] = [];
+  const seen = new Set<string>();
+  const add = (lines: string[]) => {
+    const key = lines.join('\n');
+    if (!lines.length || seen.has(key)) return;
+    seen.add(key);
+    options.push(lines);
+  };
+  for (let count = 1; count <= SOCIAL_IMAGE_TEXT_MAX_LINES; count++) {
+    const lines = socialImageTextLines(normalized, count);
+    // Chỉ nhận cách chia đủ `count` dòng và ngắt ĐÚNG ở khoảng trắng (không cắt giữa từ).
+    if (lines.length === count && lines.join(' ') === normalized) add(lines);
+  }
+  // Cách chia mặc định luôn có mặt: từ/URL quá dài vẫn được ngắt theo ký tự như trước.
+  add(socialImageTextLines(normalized));
+  return options;
+}
+
+/**
+ * Hai cách chia có cỡ chữ chênh nhau dưới 5% coi như ngang nhau → ưu tiên ít dòng hơn để
+ * chữ trải kín bề ngang dải đen, không chừa khoảng trống hai bên.
+ */
+export const SOCIAL_IMAGE_TEXT_FEWER_LINES_TOLERANCE = 0.95;
+
+export function pickSocialImageTextFit<T extends { lines: string[]; fontSize: number }>(
+  fits: T[],
+): T | undefined {
+  if (!fits.length) return undefined;
+  const largest = Math.max(...fits.map((fit) => fit.fontSize));
+  return fits
+    .filter((fit) => fit.fontSize >= largest * SOCIAL_IMAGE_TEXT_FEWER_LINES_TOLERANCE)
+    .sort((a, b) => a.lines.length - b.lines.length || b.fontSize - a.fontSize)[0];
 }

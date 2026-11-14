@@ -30,7 +30,7 @@ export async function GET(req: Request, props: { params: Promise<{ token: string
     locale: rec.locale || 'vi',
     title,
     // Khóa → KHÔNG lộ tóm tắt ra thẻ mô tả.
-    description: s.locked ? GATE[pickGateLocale(rec.locale)].metaLocked : description,
+    description: s.locked ? GATE[pickGateLocale()].metaLocked : description,
     image,
     pageUrl: `${base}/share/video/${token}`,
     siteName: b.sourceText || undefined,

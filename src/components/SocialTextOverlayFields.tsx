@@ -16,6 +16,9 @@ import {
   SOCIAL_IMAGE_TEXT_TEXT_WIDTH_RATIO,
   getSocialImageTextLayout,
   getSocialImageTextMaxFontSize,
+  normalizeSocialImageText,
+  pickSocialImageTextFit,
+  socialImageTextLineOptions,
   socialImageTextLines,
 } from '@/lib/social-publishing/image-overlay';
 
@@ -53,16 +56,25 @@ export function SocialTextOverlayFields({
   const copy = useSocialImageTextCopy();
   const [overlayTouched, setOverlayTouched] = useState(false);
   const [sourceAspectRatio, setSourceAspectRatio] = useState(1);
-  const [previewFontSize, setPreviewFontSize] = useState(6);
+  // Cách chia dòng + cỡ chữ đã đo cho nội dung `source` (cùng quy tắc chọn với renderer).
+  const [previewFit, setPreviewFit] = useState<{
+    source: string;
+    lines: string[];
+    fontSize: number;
+  }>({ source: '', lines: [], fontSize: 6 });
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const previewTextBoxRef = useRef<HTMLDivElement>(null);
   const previewTextContentRef = useRef<HTMLDivElement>(null);
   const previewImageUrl = safeImageUrl(imageUrl);
   const previewImage = cssUrl(imageUrl);
   const previewLogoUrl = safeImageUrl(logoUrl) || '/images/qreview_toke.webp';
-  const previewLines = socialImageTextLines(overlayText);
-  const previewText = previewLines.length ? previewLines : [copy.previewPlaceholder];
-  const previewTextKey = previewText.join('\n');
+  const hasOverlayText = Boolean(normalizeSocialImageText(overlayText));
+  const previewSource = normalizeSocialImageText(overlayText) || copy.previewPlaceholder;
+  // Trước khi đo xong (lần render đầu / vừa gõ) tạm dùng cách chia mặc định để chữ không nháy.
+  const previewText =
+    previewFit.source === previewSource
+      ? previewFit.lines
+      : socialImageTextLines(previewSource);
   // Dung chung cong thuc voi renderer de preview cung them padding ma khong cat anh.
   const previewLayout = getSocialImageTextLayout(sourceAspectRatio * 1000, 1000);
   const previewPhotoLeftRatio = previewLayout.photoLeft / previewLayout.outputWidth;
@@ -103,26 +115,53 @@ export function SocialTextOverlayFields({
 
     const fitText = () => {
       const bandHeight = frame.clientHeight * previewBandHeightRatio;
-      let lowerBound = 6;
-      let upperBound = getSocialImageTextMaxFontSize(frame.clientWidth, bandHeight);
-      let best = 6;
+      const maximumFontSize = getSocialImageTextMaxFontSize(frame.clientWidth, bandHeight);
+      // Đo trên bản sao ẩn (không đụng DOM do React quản lý) cho từng cách chia 1 → 4 dòng,
+      // rồi chọn giống hệt renderer: chữ to nhất, gần ngang nhau thì ít dòng hơn.
+      const probe = textContent.cloneNode(false) as HTMLDivElement;
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.position = 'absolute';
+      probe.style.left = '0';
+      probe.style.top = '0';
+      probe.style.visibility = 'hidden';
+      probe.style.opacity = '1';
+      textBox.appendChild(probe);
 
-      while (lowerBound <= upperBound) {
-        const candidate = Math.floor((lowerBound + upperBound) / 2);
-        textContent.style.fontSize = `${candidate}px`;
-        const fits =
-          textContent.scrollWidth <= textBox.clientWidth + 1 &&
-          textContent.scrollHeight <= textBox.clientHeight + 1;
-        if (fits) {
-          best = candidate;
-          lowerBound = candidate + 1;
-        } else {
-          upperBound = candidate - 1;
+      const fits = socialImageTextLineOptions(previewSource).map((lines) => {
+        probe.replaceChildren(
+          ...lines.map((line) => {
+            const span = document.createElement('span');
+            span.style.display = 'block';
+            span.style.whiteSpace = 'nowrap';
+            span.textContent = line;
+            return span;
+          }),
+        );
+        let lowerBound = 6;
+        let upperBound = maximumFontSize;
+        let best = 6;
+        while (lowerBound <= upperBound) {
+          const candidate = Math.floor((lowerBound + upperBound) / 2);
+          probe.style.fontSize = `${candidate}px`;
+          const fits =
+            probe.scrollWidth <= textBox.clientWidth + 1 &&
+            probe.scrollHeight <= textBox.clientHeight + 1;
+          if (fits) {
+            best = candidate;
+            lowerBound = candidate + 1;
+          } else {
+            upperBound = candidate - 1;
+          }
         }
-      }
+        return { lines, fontSize: best };
+      });
+      probe.remove();
 
-      textContent.style.fontSize = `${best}px`;
-      setPreviewFontSize(best);
+      const selected = pickSocialImageTextFit(fits) ?? {
+        lines: socialImageTextLines(previewSource),
+        fontSize: 6,
+      };
+      setPreviewFit({ source: previewSource, ...selected });
     };
 
     fitText();
@@ -130,7 +169,7 @@ export function SocialTextOverlayFields({
     observer.observe(frame);
     void document.fonts?.ready.then(fitText);
     return () => observer.disconnect();
-  }, [sourceAspectRatio, previewTextKey, previewBandHeightRatio]);
+  }, [sourceAspectRatio, previewSource, previewBandHeightRatio]);
 
   return (
     <BlockStack gap="300">
@@ -266,10 +305,10 @@ export function SocialTextOverlayFields({
                   color: SOCIAL_IMAGE_TEXT_COLOR,
                   display: 'inline-flex',
                   flexDirection: 'column',
-                  fontSize: previewFontSize,
+                  fontSize: previewFit.fontSize,
                   fontWeight: 800,
                   lineHeight: 1.18,
-                  opacity: previewLines.length ? 1 : 0.55,
+                  opacity: hasOverlayText ? 1 : 0.55,
                   textAlign: 'center',
                 }}
               >

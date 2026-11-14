@@ -90,6 +90,7 @@ function toRow(post, batchId) {
     articleSource: post.articleSource ?? null,
     articleSourceKey: sourceKey(post.articleSource),
     urlSource: post.urlSource ?? null,
+    type: post.type === 2 || post.type === '2' ? 2 : 1,
     affiliateLinks: asArray(post.affiliateLinks),
     providerPostId: post.providerPostId ?? null,
     publishedUrl: post.publishedUrl ?? null,

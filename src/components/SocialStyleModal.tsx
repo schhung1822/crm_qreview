@@ -8,7 +8,6 @@ import {
   Banner,
   BlockStack,
   Box,
-  Button,
   Divider,
   InlineStack,
   Modal,
@@ -165,7 +164,7 @@ export function SocialStyleModal({
       primaryAction={
         showGenerate
           ? { content: t('generate'), onAction: () => void generate(), loading: busy, disabled: busy }
-          : { content: t('copyPrompt'), onAction: () => void copy(buildStylePrompt(style!, labels, brand), 'prompt') }
+          : { content: t('copyPrompt'), onAction: () => void copy(buildStylePrompt(style!, labels), 'prompt') }
       }
       secondaryActions={
         showGenerate

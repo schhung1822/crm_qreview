@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Search, Trash2, X } from "lucide-react";
 
 import { Modal, formatPrice } from "../ui";

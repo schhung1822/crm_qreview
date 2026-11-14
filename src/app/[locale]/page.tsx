@@ -1,10 +1,4 @@
 import { redirect } from 'next/navigation';
-export default async function LocaleIndex(props: { params: Promise<{ locale: string }> }) {
-  const params = await props.params;
-
-  const {
-    locale
-  } = params;
-
+export default function LocaleIndex() {
   redirect('/dashboard');
 }

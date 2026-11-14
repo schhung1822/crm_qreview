@@ -1,6 +1,6 @@
 // Tiện ích đọc/ghi JSON cho kho dữ liệu. Có 2 backend, chọn qua STORAGE_DRIVER:
 //  - 'file' (mặc định): .data/*.json — ghi atomic tmp+rename, lock in-process (1 instance).
-//  - 'prisma': mỗi file thành MỘT hàng bảng JsonBlob(scope,name,data) trên Postgres. mutateJson
+//  - 'prisma': mỗi file thành MỘT hàng bảng JsonBlob(scope,name,data) trên MySQL. mutateJson
 //    dùng SELECT ... FOR UPDATE trong transaction → atomic ĐA-INSTANCE (thay khóa in-process).
 //
 // 27 store GIỮ NGUYÊN: chúng chỉ gọi readJson/writeJsonAtomic/mutateJson với đường dẫn file; ở đây
@@ -15,11 +15,6 @@ const locks = new Map<string, Promise<unknown>>();
 // ─────────────────────── Chọn backend ───────────────────────
 function isPrismaDriver(): boolean {
   return process.env.STORAGE_DRIVER === 'prisma';
-}
-
-function databaseProvider(): 'mysql' | 'postgresql' {
-  const url = process.env.DATABASE_URL || '';
-  return url.startsWith('mysql://') || url.startsWith('mysql2://') ? 'mysql' : 'postgresql';
 }
 
 // Client Prisma nạp ĐỘNG (chỉ khi driver=prisma) để driver file KHÔNG kéo @prisma/client vào.
@@ -116,40 +111,26 @@ export async function mutateJson<T, R>(
       async (tx) => {
         // Đảm bảo hàng tồn tại (không khóa được hàng chưa có) rồi khóa nó để đọc-sửa-ghi atomic.
         const initialJson = JSON.stringify(fallback);
-        if (databaseProvider() === 'mysql') {
-          await tx.$executeRawUnsafe(
-            'INSERT INTO JsonBlob (scope,name,data,version,updatedAt) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE scope=scope',
-            scope,
-            name,
-            initialJson,
-          );
-          const rows = await tx.$queryRawUnsafe<Array<{ data: T | string }>>(
-            'SELECT data FROM JsonBlob WHERE scope=? AND name=? FOR UPDATE',
-            scope,
-            name,
-          );
-          const raw = rows.length ? rows[0].data : fallback;
-          const current = (typeof raw === 'string' ? JSON.parse(raw) : raw) as T;
-          const [nextData, result] = await mutator(current);
-          await tx.$executeRawUnsafe(
-            'UPDATE JsonBlob SET data=?, version=version+1, updatedAt=CURRENT_TIMESTAMP(3) WHERE scope=? AND name=?',
-            JSON.stringify(nextData),
-            scope,
-            name,
-          );
-          return result;
-        }
-
-        await tx.$executeRaw`INSERT INTO "JsonBlob" ("scope","name","data","version","updatedAt")
-          VALUES (${scope}, ${name}, ${initialJson}::jsonb, 0, now())
-          ON CONFLICT ("scope","name") DO NOTHING`;
-        const rows = await tx.$queryRaw<Array<{ data: T }>>`SELECT "data" FROM "JsonBlob"
-          WHERE "scope"=${scope} AND "name"=${name} FOR UPDATE`;
-        const current = (rows.length ? rows[0].data : fallback) as T;
+        await tx.$executeRawUnsafe(
+          'INSERT INTO JsonBlob (scope,name,data,version,updatedAt) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE scope=scope',
+          scope,
+          name,
+          initialJson,
+        );
+        const rows = await tx.$queryRawUnsafe<Array<{ data: T | string }>>(
+          'SELECT data FROM JsonBlob WHERE scope=? AND name=? FOR UPDATE',
+          scope,
+          name,
+        );
+        const raw = rows.length ? rows[0].data : fallback;
+        const current = (typeof raw === 'string' ? JSON.parse(raw) : raw) as T;
         const [nextData, result] = await mutator(current);
-        await tx.$executeRaw`UPDATE "JsonBlob"
-          SET "data"=${JSON.stringify(nextData)}::jsonb, "version"="version"+1, "updatedAt"=now()
-          WHERE "scope"=${scope} AND "name"=${name}`;
+        await tx.$executeRawUnsafe(
+          'UPDATE JsonBlob SET data=?, version=version+1, updatedAt=CURRENT_TIMESTAMP(3) WHERE scope=? AND name=?',
+          JSON.stringify(nextData),
+          scope,
+          name,
+        );
         return result;
       },
       { timeout: 20_000, maxWait: 10_000 },

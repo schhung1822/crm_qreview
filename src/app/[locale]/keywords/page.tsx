@@ -108,7 +108,7 @@ export default function KeywordsPage() {
           .catch(() => {});
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   async function loadModels(provider: string) {
@@ -179,7 +179,7 @@ export default function KeywordsPage() {
       openedRef.current = id;
       void openProject(id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [searchParams]);
 
   async function openProject(id: string) {

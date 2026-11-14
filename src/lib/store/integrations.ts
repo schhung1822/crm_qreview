@@ -17,6 +17,8 @@ export interface IntegrationMeta {
 export const INTEGRATIONS: IntegrationMeta[] = [
   { id: 'pagespeed', label: 'Google PageSpeed Insights', env: 'PAGESPEED_API_KEY', hintKey: 'pagespeed' },
   { id: 'perplexity', label: 'Perplexity (đo Lượt AI trích dẫn)', env: 'PERPLEXITY_API_KEY', hintKey: 'perplexity' },
+  // kie.ai: cổng gọi GPT/Gemini giá rẻ — dùng cho "Tóm tắt bằng AI" khi chỉnh sửa bài đăng mạng xã hội.
+  { id: 'kie', label: 'kie.ai (GPT, Gemini)', env: 'KIE_API_KEY', hintKey: 'kie' },
 ];
 
 type Store = Record<string, string>; // id -> chuỗi đã mã hóa

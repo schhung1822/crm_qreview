@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { guard } from '@/lib/auth/current';
 import { runWithBiz } from '@/lib/biz/context';
 import { isSocialProvider } from '@/lib/connection-providers';
+import { parseSocialPostType } from '@/lib/social-publishing/post-type';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -23,6 +24,7 @@ function readFilter(url: URL): SocialPostFilter {
   const status = url.searchParams.get('status') || '';
   const source = url.searchParams.get('source') || '';
   return {
+    type: parseSocialPostType(url.searchParams.get('type')),
     provider: isSocialProvider(provider) ? provider : undefined,
     status: STATUSES.includes(status) ? status : undefined,
     sourceKey: source === NO_SOURCE_KEY ? NO_SOURCE_KEY : source || undefined,
@@ -49,12 +51,14 @@ export async function GET(req: Request) {
 
   const limit = readNumber(url.searchParams.get('limit'), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
   const offset = readNumber(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER);
+  const filter = readFilter(url);
   const { posts, totalBatches, sources, missingSource } = await runWithBiz(
     { userId: g.user.id, bizId: g.bizId },
     async () => {
+      // Bộ lọc nguồn dựng theo chuyên mục đang xem (tab công nghệ / kinh tế, chính trị).
       const [page, sourceList] = await Promise.all([
-        listSocialPostPage(readFilter(url), limit, offset),
-        listSocialPostSources(),
+        listSocialPostPage(filter, limit, offset),
+        listSocialPostSources(filter.type),
       ]);
       return { ...page, sources: sourceList.sources, missingSource: sourceList.missing };
     },

@@ -52,7 +52,7 @@ function PlatformIcon({ kind, size = 16 }: { kind: SocialChannelKind; size?: num
     <span
       aria-hidden
       style={{ display: 'inline-flex', flexShrink: 0, lineHeight: 0 }}
-      // eslint-disable-next-line react/no-danger
+
       dangerouslySetInnerHTML={{ __html: platformIconSvg(kind, size + 10) }}
     />
   );
@@ -64,7 +64,7 @@ function UpcomingIcon({ kind, size = 16 }: { kind: 'zalo' | 'messenger'; size?: 
     <span
       aria-hidden
       style={{ display: 'inline-flex', flexShrink: 0, lineHeight: 0 }}
-      // eslint-disable-next-line react/no-danger
+
       dangerouslySetInnerHTML={{ __html: UPCOMING_LOGO_SVG[kind](size + 10) }}
     />
   );

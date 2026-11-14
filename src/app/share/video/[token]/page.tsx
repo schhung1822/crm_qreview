@@ -37,7 +37,7 @@ export async function generateMetadata(
   if (!rec || rec.status !== 'done' || !rec.analysis) return { robots: noindex };
   const b = await getBranding();
   const { title, description, image } = resolveScriptOgFields(rec, b);
-  const desc = s.locked ? GATE[pickGateLocale(rec.locale)].metaLocked : description;
+  const desc = s.locked ? GATE[pickGateLocale()].metaLocked : description;
   const images = image ? [image] : undefined;
   return {
     title,
@@ -157,7 +157,6 @@ export default async function VideoSharePage(
   if (locked && !checkShareAccess(params.token, (await cookies()).get(shareAccessCookieName(params.token))?.value)) {
     return (
       <ShareGate
-        locale={rec.locale}
         action={`/api/share/video/${params.token}/unlock`}
         err={searchParams?.e === '1'}
         rate={searchParams?.e === 'rate'}

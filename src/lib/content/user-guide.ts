@@ -106,6 +106,21 @@ Hoặc dạng chuỗi:
 
 Hệ thống sẽ tự tìm kết nối active tương ứng với từng nền tảng. Nếu chưa có kết nối cho nền tảng nào, API sẽ trả lỗi để người dùng bổ sung kết nối trước.
 
+### Chuyên mục tin (\`type\`)
+
+Trường \`type\` phân loại tin để trang **Bài đăng mạng xã hội** tách thành hai tab:
+
+- \`1\`: tin **công nghệ**
+- \`2\`: tin **kinh tế, chính trị**
+
+Nhận số hoặc chuỗi (\`1\` hoặc \`"1"\`). Giá trị khác 1 và 2 bị từ chối với lỗi 400. Không gửi trường này thì bài được xếp vào tin công nghệ.
+
+\`"type": 2\`
+
+### Không nhận tin trùng
+
+Nếu đã có bài **cùng ngày** (theo giờ Việt Nam), **cùng nguồn** (\`articleSource\`; nguồn dạng URL so theo domain) và **cùng tiêu đề** (\`title\`, không phân biệt hoa/thường và khoảng trắng thừa), API trả lỗi **409** kèm \`"code": "duplicate"\` và thông tin bài đã có, không tạo bài mới. Bài không có \`title\` không bị kiểm tra trùng.
+
 ### Nguồn bài viết (tùy chọn)
 
 Trường \`articleSource\` (chuỗi, tối đa 300 ký tự) dùng để ghi nhận bài này lấy từ đâu — tên nguồn hoặc URL bài gốc. Giá trị chỉ hiển thị nội bộ ở trang **Bài đăng mạng xã hội** để người duyệt biết xuất xứ nội dung; hệ thống **không** gửi trường này lên mạng xã hội.
@@ -133,6 +148,7 @@ Trường \`linkUrl\` (URL http(s) công khai, tối đa 4000 ký tự) khác \`
 
 \`{
   "platforms": ["fb", "ig"],
+  "type": 1,
   "text": "Noi dung bai dang",
   "mediaType": "image",
   "mediaUrls": ["https://example.com/image.jpg"],
@@ -147,6 +163,7 @@ Gửi JSON:
 
 \`{
   "platforms": ["fb", "ig"],
+  "type": 1,
   "title": "Tiêu đề bài đăng",
   "articleSource": "https://example.com/bai-goc",
   "text": "Nội dung / chú thích cần đăng",
@@ -179,7 +196,7 @@ Gửi JSON:
 Loại này chỉ nhận đúng một ảnh. Ảnh đầu ra giữ trọn nội dung và tỷ lệ của ảnh gốc,
 không cắt ảnh. Hệ thống nối thêm một dải đen bên dưới, cao bằng 30% chiều cao ảnh gốc;
 một lớp chuyển mờ nhỏ phủ lên mép dưới ảnh để nối liền hai phần. Chữ màu #c9500a tự căn giữa,
-ngắt tối đa 3 dòng và tự điều chỉnh kích thước. Logo ở góc phải phía trên, rộng tối đa 12% ảnh.
+tối đa 150 ký tự, ngắt tối đa 4 dòng và tự điều chỉnh kích thước. Logo ở góc phải phía trên, rộng tối đa 12% ảnh.
 Nếu cần, hệ thống tự thêm khoảng đệm đen mà không cắt ảnh để thành phẩm đúng tỷ lệ đăng mạng xã hội.
 
 \`{
@@ -257,7 +274,7 @@ Chọn bài, kết nối đích và trạng thái xuất bản. Khi cập nhật
 - **Audit / Landing Audit**: rà soát chất lượng trang.
 - **Báo cáo Social**: thu thập và phân tích dữ liệu mạng xã hội hoặc sàn thương mại điện tử.
 - **Phân tích kịch bản**: phân tích cấu trúc video từ liên kết.
-- **Thư viện ảnh**: quản lý ảnh đã tạo hoặc tải lên.
+- **Thư viện media**: quản lý ảnh đã tạo hoặc tải lên và video tải lên (MP4, MOV, WebM tối đa 200 MB); copy URL video để dùng khi đăng TikTok, Reels, YouTube.
 
 ---
 
@@ -266,6 +283,6 @@ Chọn bài, kết nối đích và trạng thái xuất bản. Khi cập nhật
 Vào **Tài khoản** để đổi tên hoặc mật khẩu. Không chia sẻ khóa API, mật khẩu, Bearer token hay liên kết chia sẻ có nội dung nhạy cảm. Khi cần hỗ trợ, liên hệ quản trị viên hệ thống.
 `;
 
-export function getUserGuideMd(_locale?: string): string {
+export function getUserGuideMd(): string {
   return USER_GUIDE_MD;
 }

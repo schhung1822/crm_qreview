@@ -1,4 +1,4 @@
-// Thư viện ảnh: quản lý ảnh trong public/generated (ảnh AI tạo + ảnh tải lên).
+// Thư viện media: quản lý ảnh + video trong thư mục generated (ảnh AI tạo, ảnh/video tải lên).
 // Ảnh là FILE trên đĩa (volume app-media, storage PHẲNG dùng chung); metadata (tên hiển thị,
 // nguồn, CHỦ SỞ HỮU) phủ qua index JSON CÔ LẬP THEO BIZ: .data/biz/<bizId>/image-library.json.
 // Server-only.
@@ -16,8 +16,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { bizFile } from '../data/biz-path';
 import { mutateJson, readJson } from '../data/json-store';
+import { generatedImageDir } from '../generated-dir';
 
-const DIR = path.join(process.cwd(), 'public', 'generated');
+// Cùng thư mục mà image-store/video-store ghi và route /generated/<file> đọc (tôn trọng
+// GENERATED_IMAGE_DIR) — trước đây cố định public/generated nên lệch khi đặt biến này.
+const dir = () => generatedImageDir();
 const META_NAME = 'image-library.json';
 
 // Index metadata CỦA BIZ HIỆN TẠI (activeBizId qua ALS/cookie). Gọi trong request-context.
@@ -28,6 +31,7 @@ function metaFile(): string {
 // Chỉ cho tên file "phẳng" (chống path traversal khi xóa/đổi tên).
 const SAFE_NAME = /^[a-zA-Z0-9._-]+$/;
 const IMG_EXT = /\.(webp|png|jpe?g|gif|avif|svg)$/i;
+const VIDEO_EXT = /\.(mp4|mov|webm)$/i;
 
 interface Meta {
   name?: string;
@@ -40,6 +44,7 @@ export interface LibImage {
   file: string; // tên file (id)
   url: string; // /generated/<file>
   name: string; // tên hiển thị (metadata) — mặc định = tên file
+  mediaType: 'image' | 'video';
   kind: 'ai' | 'upload' | 'other';
   size: number; // bytes
   createdAt: string; // ISO
@@ -51,10 +56,11 @@ export async function listImages(): Promise<LibImage[]> {
   const meta = await readJson<MetaMap>(metaFile(), {});
   const out: LibImage[] = [];
   for (const [f, m] of Object.entries(meta)) {
-    if (!SAFE_NAME.test(f) || !IMG_EXT.test(f)) continue;
+    const isVideo = VIDEO_EXT.test(f);
+    if (!SAFE_NAME.test(f) || (!IMG_EXT.test(f) && !isVideo)) continue;
     let stat: Awaited<ReturnType<typeof fs.stat>>;
     try {
-      stat = await fs.stat(path.join(DIR, f));
+      stat = await fs.stat(path.join(dir(), f));
     } catch {
       continue; // file đã bị xóa dưới đĩa → bỏ khỏi danh sách
     }
@@ -63,6 +69,7 @@ export async function listImages(): Promise<LibImage[]> {
       file: f,
       url: `/generated/${f}`,
       name: m.name || f,
+      mediaType: isVideo ? 'video' : 'image',
       kind: m.kind ?? 'other',
       size: stat.size,
       createdAt: m.createdAt || stat.mtime.toISOString(),
@@ -115,7 +122,7 @@ export async function deleteImages(files: string[]): Promise<number> {
   });
   for (const f of owned) {
     try {
-      await fs.rm(path.join(DIR, f), { force: true });
+      await fs.rm(path.join(dir(), f), { force: true });
     } catch {
       /* file có thể đã bị xóa */
     }

@@ -1,5 +1,5 @@
 // Bộ chọn driver kho dữ liệu. MẶC ĐỊNH 'file' (.data/*.json) - zero-setup.
-// Để dùng Postgres: đặt STORAGE_DRIVER=prisma + DATABASE_URL, chạy prisma migrate.
+// Để dùng MySQL: đặt STORAGE_DRIVER=prisma + DATABASE_URL, chạy prisma migrate.
 // Prisma client chỉ được import ĐỘNG khi chọn driver prisma (file mode không tải nó).
 import { fileRepositories } from './file';
 import type { Repositories } from './types';

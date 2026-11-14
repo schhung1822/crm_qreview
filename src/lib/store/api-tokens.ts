@@ -47,7 +47,7 @@ function toPublic(r: ApiTokenRecord): ApiTokenPublic {
   };
 }
 
-export async function listTokensForBiz(_bizId?: string): Promise<ApiTokenPublic[]> {
+export async function listTokens(): Promise<ApiTokenPublic[]> {
   return (await readAll())
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     .map(toPublic);
@@ -55,7 +55,6 @@ export async function listTokensForBiz(_bizId?: string): Promise<ApiTokenPublic[
 
 // Tạo token mới. Trả về bản ghi công khai + TOKEN THÔ (chỉ hiện DUY NHẤT lần này).
 export async function createToken(
-  _bizId: string,
   name: string,
   userId: string,
 ): Promise<{ token: ApiTokenPublic; plaintext: string }> {
@@ -75,8 +74,8 @@ export async function createToken(
   return { token: toPublic(record), plaintext };
 }
 
-// Thu hồi (đánh dấu revoked) - CHỈ khi token thuộc đúng biz (chống thu hồi chéo biz).
-export async function revokeToken(_bizId: string, id: string): Promise<boolean> {
+// Thu hồi (đánh dấu revoked) trong workspace hiện tại.
+export async function revokeToken(id: string): Promise<boolean> {
   return mutateJson<ApiTokenRecord[], boolean>(globalFile(NAME), [], (rows) => {
     const t = rows.find((r) => r.id === id);
     if (!t) return [rows, false];

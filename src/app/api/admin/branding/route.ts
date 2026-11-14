@@ -59,6 +59,7 @@ export async function POST(req: Request) {
 
   if (parsed.data.reset) return NextResponse.json(await resetBranding());
 
-  const { reset: _r, ...patch } = parsed.data;
+  const patch = { ...parsed.data };
+  delete patch.reset;
   return NextResponse.json(await saveBranding(patch));
 }

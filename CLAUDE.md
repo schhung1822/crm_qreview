@@ -43,8 +43,8 @@ ChatGPT, Perplexity, Gemini, Copilot). Hai mục tiêu chồng lấn nhưng KHÔ
 - **Giao diện kiểu Shopify, đơn giản, dễ dùng.** Dùng **Shopify Polaris** làm
   design system. Không tự chế component khi Polaris đã có sẵn (Card, Page, Button,
   Banner, DataTable, IndexTable, Badge, Tabs, FormLayout...).
-- **Font chữ: Inter** cho toàn bộ app (Polaris đã dùng Inter — không ghi đè bằng
-  font khác). Tải qua `next/font/google` để tránh layout shift.
+- **Font chữ: Inter** cho toàn bộ app. Dùng file self-host qua `next/font/local`
+  để build không phụ thuộc Google Fonts.
 - Mỗi màn hình trả lời đúng **một câu hỏi/việc**. Ít lựa chọn, mặc định thông minh.
 - Mọi tác vụ AI tốn thời gian phải **bất đồng bộ + có progress** (không để spinner
   treo). Hiện trạng thái job rõ ràng.
@@ -64,17 +64,17 @@ ChatGPT, Perplexity, Gemini, Copilot). Hai mục tiêu chồng lấn nhưng KHÔ
 
 | Lớp | Lựa chọn | Ghi chú |
 |-----|----------|---------|
-| Framework | **Next.js 14 (App Router) + TypeScript** | Full-stack, API routes ngay trong app |
+| Framework | **Next.js 16 (App Router) + TypeScript** | Full-stack, API routes ngay trong app |
 | UI | **Shopify Polaris** (`@shopify/polaris`) | Look & feel Shopify, sẵn Inter |
-| Font | **Inter** qua `next/font/google` | Không dùng font khác |
+| Font | **Inter self-host** qua `next/font/local` | Không dùng font khác |
 | i18n (UI) | **next-intl** | Routing `/[locale]/...`, message JSON theo locale |
-| Data fetching | **TanStack Query** | Cache + retry phía client |
-| DB | **PostgreSQL + Prisma** | Schema ở mục 5 |
-| Queue/job | **BullMQ + Redis** | Cho publish & batch generation |
-| AI | **Anthropic Claude API** (`@anthropic-ai/sdk`) | Model ids ở mục 6 |
+| Data fetching | **Server Components + fetch** | API nội bộ dùng Route Handlers |
+| DB | **MySQL + Prisma/mysql2** | CRM và website Qreview dùng hai database riêng |
+| Queue/job | **DB/file store + polling worker** | `scripts/worker.mjs` gọi `/api/jobs/run` |
+| AI | **Nhiều provider qua HTTP API** | Định tuyến trong `src/lib/ai/providers.ts` |
 | Keyword data | **DataForSEO** (provider mặc định) | Ẩn sau interface `KeywordProvider` |
 | Validation | **Zod** | Validate input API + response AI |
-| Test | **Vitest** (unit) + **Playwright** (e2e) | |
+| Test | **Vitest** | Unit/integration test trong `tests/` |
 | Lint/format | **ESLint + Prettier** | Chạy trước khi commit |
 
 > Nếu cần đổi stack, hỏi user trước và cập nhật bảng này.
@@ -100,14 +100,14 @@ SEO-GEO/
 │   ├── messages/              # i18n UI: vi.json, en.json, ... (next-intl)
 │   ├── i18n/                  # Cấu hình next-intl (routing, locales)
 │   ├── lib/
-│   │   ├── ai/                # Wrapper Claude, prompt, parsing có schema
+│   │   ├── ai/                # Provider AI, prompt, parsing có schema
 │   │   ├── seo/               # Chấm điểm + sửa SEO
 │   │   ├── aeo/               # Chấm điểm AEO (answer engine: snippet, PAA, voice)
 │   │   ├── geo/               # Chấm điểm + sửa GEO
 │   │   ├── keywords/          # KeywordProvider + DataForSEO impl
 │   │   └── cms/               # Adapter WordPress & Wix (cùng 1 interface)
 │   ├── components/            # Component UI dùng lại (bọc Polaris)
-│   └── jobs/                  # Worker BullMQ
+├── scripts/worker.mjs         # Poll endpoint chạy lịch đăng
 └── tests/
 ```
 
@@ -144,18 +144,16 @@ Quy tắc: **không bao giờ ghi đè bài mà không tạo Revision trước.*
 
 ---
 
-## 6. AI / Claude — quy ước bắt buộc
+## 6. AI provider — quy ước bắt buộc
 
-- SDK: `@anthropic-ai/sdk`. Luôn dùng model id mới nhất:
-  - **Viết bài / sửa bài chất lượng cao** → `claude-opus-4-8`
-  - **Phân loại / chấm điểm / tóm tắt / phân nhóm keyword** → `claude-haiku-4-5-20251001`
-    (rẻ, nhanh); nâng lên Sonnet/Opus nếu chất lượng chưa đạt.
+- Mọi provider đi qua `src/lib/ai/providers.ts`; không tạo client riêng trong route.
+- Model và provider được lấy từ cấu hình task routing, không hardcode trong UI/route.
 - **Luôn ép output theo schema Zod** rồi parse — không tin output tự do của model.
   Mọi prompt sinh dữ liệu có cấu trúc phải dùng tool/JSON + validate, retry khi lệch.
 - Prompt sống trong `src/lib/ai/prompts/`, tách khỏi code gọi API. Mỗi prompt có
   version.
 - Không hardcode API key trong code — chỉ đọc từ `process.env`.
-- Khi không chắc về API/pricing/model của Claude, đọc skill `claude-api` thay vì đoán.
+- Khi không chắc về API/pricing/model, kiểm tra tài liệu chính thức của provider.
 - Nội dung sinh ra phải nêu rõ là draft; **không bịa số liệu, không bịa nguồn**. Nếu
   cần dẫn chứng, để placeholder và đánh dấu `[CẦN KIỂM CHỨNG]`.
 
@@ -188,12 +186,10 @@ interface CmsAdapter {
 
 ---
 
-## 8. Đa ngôn ngữ (i18n) — giao diện & nội dung
+## 8. Ngôn ngữ (i18n) — giao diện & nội dung
 
-Hai lớp đa ngôn ngữ tách biệt, đừng nhầm lẫn:
-
-**Ngôn ngữ hỗ trợ (10):** `vi` Việt (mặc định), `en` Anh, `zh` Trung, `ja` Nhật,
-`ko` Hàn, `fr` Pháp, `de` Đức, `id` Indonesia, `hi` Ấn Độ (Hindi), `th` Thái.
+Giao diện hiện chỉ hỗ trợ `vi`. Trường locale của nội dung vẫn được giữ để phục vụ
+quy trình nghiên cứu và xuất bản theo thị trường.
 
 **Cấu trúc URL đa ngôn ngữ:** dùng **subdirectory** `/{locale}/` cho app và là mặc
 định khi đăng (vd `/en/bai-viet`). Ngoài ra hỗ trợ **subdomain** `{locale}.` cho
@@ -201,14 +197,12 @@ site đích nếu `Connection` cấu hình vậy (vd `en.example.com`). Mỗi `C
 báo kiểu URL của nó (`pathStrategy`: `subdir` | `subdomain`) để map đúng + sinh hreflang.
 
 ### 8.1. Giao diện app (UI i18n)
-- Dùng **next-intl**. Route theo locale: `/[locale]/...` (vd `/vi/dashboard`,
-  `/en/dashboard`). Locale mặc định lấy từ `DEFAULT_LOCALE`.
+- Dùng **next-intl**. Route nội bộ vẫn theo `/[locale]/...`; proxy ẩn tiền tố `vi` khỏi URL.
 - **Không hardcode chuỗi** trong component. Mọi text qua `t('key')`; message lưu ở
   `src/messages/{locale}.json`. Thêm ngôn ngữ = thêm 1 file message, không sửa code.
 - Format ngày/giờ/số/tiền tệ theo locale (`Intl`). Hỗ trợ RTL khi thêm ngôn ngữ RTL
   (ar, he): set `dir` ở `<html>`, dùng logical CSS properties.
-- Polaris: bọc app trong `AppProvider` với gói i18n Polaris tương ứng locale.
-- `SUPPORTED_LOCALES` (env) là nguồn chân lý danh sách ngôn ngữ UI.
+- Polaris: bọc app trong `AppProvider`; danh sách locale nằm ở `src/i18n/config.ts`.
 
 ### 8.2. Nội dung tạo ra (content i18n)
 - **Ngôn ngữ đầu ra của bài là tham số bậc nhất** ở mọi bước: keyword-research →
@@ -232,18 +226,11 @@ báo kiểu URL của nó (`pathStrategy`: `subdir` | `subdomain`) để map đ�
 - Không trộn ngôn ngữ trong một bài (trừ thuật ngữ giữ nguyên có chủ đích).
 
 ### 8.4. Quy tắc CẬP NHẬT i18n khi code (BẮT BUỘC)
-> Mỗi khi **thêm tính năng mới** hoặc **sửa tính năng cũ** mà động đến chuỗi hiển thị
-> (UI), **PHẢI cập nhật bản dịch cho ĐỦ 10 ngôn ngữ** trong cùng lần thay đổi đó.
-> Không được để sót — không merge/không báo "xong" khi message còn lệch giữa các locale.
+> Mỗi khi thêm hoặc sửa chuỗi hiển thị, cập nhật `src/messages/vi.json` trong cùng lần thay đổi.
 
 - **Không hardcode chuỗi UI.** Mọi text người dùng thấy phải đi qua `t('key')`; chuỗi
   thật nằm ở `src/messages/{locale}.json`. Văn bản viết thẳng trong JSX/TSX là lỗi.
-- **Thêm 1 key = thêm vào CẢ 10 file** `src/messages/*.json` (`vi`, `en`, `zh`, `ja`,
-  `ko`, `fr`, `de`, `id`, `hi`, `th`). **Sửa/đổi nghĩa 1 key = cập nhật lại cả 10 bản
-  dịch** cho khớp nghĩa mới. **Xóa 1 key = xóa ở cả 10 file.**
-- **10 file phải luôn ĐỒNG BỘ:** cùng tập key, cùng cấu trúc lồng nhau, cùng thứ tự;
-  số leaf-key bằng nhau. `vi` + `en` là bản gốc (viết tay chuẩn); 8 ngôn ngữ còn lại
-  dịch theo. Khi gấp, có thể nhờ subagent dịch song song (mỗi locale 1 agent) rồi verify.
+- Thêm, sửa hoặc xóa key trong `src/messages/vi.json`; giữ nguyên placeholder ICU.
 - **Giữ nguyên placeholder ICU** (`{n}`, `{inn}`, `{out}`, `{y}`, `{m}`…) và **thuật
   ngữ thương hiệu/kỹ thuật** (SEO, GEO, AI, WordPress, Wix, Shopify, utm_source,
   hreflang, slug, meta, schema, Claude, ChatGPT, Gemini…) trong mọi bản dịch.
@@ -282,17 +269,15 @@ hình Polaris tương ứng.
 
 ```bash
 npm run dev          # Chạy app dev (localhost:3000)
-npm run build        # Build production
+npm run build        # Build production (webpack — build Turbopack lỗi PostCSS worker trên Hostinger; build:turbo nếu cần)
 npm run lint         # ESLint
 npm run typecheck    # tsc --noEmit
-npm run check:i18n   # Kiểm tra 10 file message đồng bộ (key + placeholder)
 npm test             # Vitest
 npx prisma migrate dev   # Cập nhật DB theo schema
-npm run worker       # Chạy worker BullMQ (publish jobs)
+npm run worker       # Poll endpoint chạy lịch đăng
 ```
 
-Trước khi báo "xong": chạy `npm run typecheck && npm run lint && npm run check:i18n && npm test`.
-(Nếu thay đổi có động đến chuỗi UI, `check:i18n` PHẢI pass — xem §8.4.)
+Trước khi báo "xong": chạy `npm run typecheck && npm run lint && npm test && npm run build`.
 Test: **Vitest** (`npm test`). Test unit ở `tests/`. CI (`.github/workflows/ci.yml`)
 chạy cả 4 cổng trên mỗi push/PR. Self-host: `docker compose up -d` (cần `ENCRYPTION_KEY`).
 

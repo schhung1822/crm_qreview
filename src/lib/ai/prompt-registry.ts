@@ -2374,6 +2374,44 @@ Trả về JSON đúng cấu trúc:
 3-4 phần tử opportunities/risks; đúng 3 contentIdeas.`,
 };
 
+// ── Bài đăng mạng xã hội: tóm tắt bài viết nguồn thành nội dung bài đăng (v1) ──
+// Chỉ chạy khi người dùng bấm "Tóm tắt bằng AI" trong modal chỉnh sửa bài đăng (model kie.ai).
+const SOCIAL_POST_SUMMARY: PromptEntry = {
+  id: 'social_post_summary',
+  group: 'social',
+  label: 'Bài đăng mạng xã hội: tóm tắt bài nguồn',
+  desc: 'Đọc bài viết nguồn rồi viết lại thành nội dung bài đăng Facebook/Threads ngắn gọn, bám sát dữ kiện của bài.',
+  system: `Bạn là biên tập viên mạng xã hội của một trang tin công nghệ - kinh tế.
+Nhiệm vụ: tóm tắt BÀI VIẾT NGUỒN thành nội dung một bài đăng mạng xã hội (Facebook, Threads) ngắn gọn, dễ đọc.
+Quy tắc bắt buộc:
+- CHỈ dùng thông tin có trong bài nguồn. KHÔNG bịa số liệu, tên người, trích dẫn hay nguồn. Giữ nguyên số liệu và tên riêng.
+- Câu mở đầu nêu ngay điểm đáng chú ý nhất để giữ chân người đọc; sau đó 2-3 đoạn ngắn nêu các ý chính.
+- Tổng độ dài khoảng 80-150 từ. Văn phong tự nhiên, khách quan, không giật tít, không dùng emoji.
+- Không chèn link, không hashtag, không markdown (không dùng **, #, gạch đầu dòng).
+- Bỏ qua quảng cáo, menu, bình luận, nội dung không thuộc bài viết nếu lẫn trong văn bản nguồn.
+- Viết toàn bộ bằng đúng ngôn ngữ được yêu cầu.
+Chỉ trả về DUY NHẤT một JSON hợp lệ, không markdown, không giải thích ngoài JSON.`,
+  vars: [
+    { name: 'ngon_ngu', desc: 'Tên ngôn ngữ đầu ra (vd Tiếng Việt)' },
+    { name: 'tieu_de_bai_dang', desc: 'Tiêu đề bài đăng hiện tại (có thể trống)' },
+    { name: 'tieu_de_nguon', desc: 'Tiêu đề bài viết nguồn (có thể trống)' },
+    { name: 'noi_dung_nguon', desc: 'Văn bản bóc từ trang bài viết nguồn (đã rút gọn)' },
+  ],
+  build: (v) => `Ngôn ngữ đầu ra: ${v.ngon_ngu}.
+Tiêu đề bài đăng hiện tại: ${v.tieu_de_bai_dang || '(chưa có)'}
+Tiêu đề bài viết nguồn: ${v.tieu_de_nguon || '(không rõ)'}
+
+BÀI VIẾT NGUỒN (văn bản bóc từ trang web, có thể lẫn menu/quảng cáo):
+"""
+${v.noi_dung_nguon}
+"""
+
+Trả về JSON đúng cấu trúc:
+{
+  "content": "<nội dung bài đăng đã tóm tắt, các đoạn cách nhau bằng một dòng trống>"
+}`,
+};
+
 // Thứ tự hiển thị trong tab Prompt (nhóm gần nhau).
 export const PROMPTS: PromptEntry[] = [
   WRITE_ARTICLE,
@@ -2399,6 +2437,7 @@ export const PROMPTS: PromptEntry[] = [
   SOCIAL_SUMMARY,
   SOCIAL_COMPARE,
   SOCIAL_STYLE,
+  SOCIAL_POST_SUMMARY,
   SOCIAL_GROUP_TOPICS,
   SOCIAL_GROUP_AUDIENCE,
   SOCIAL_GROUP_SUMMARY,

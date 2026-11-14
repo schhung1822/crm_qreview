@@ -13,6 +13,7 @@ import type { ConnectionRecord, ConnectionProvider } from '../../store/connectio
 import type { KeywordSetRecord, StoredKeyword } from '../../store/keywordsets';
 import type { PlanItem, PlanRecord } from '../../store/plans';
 import type { SocialPostRecord } from '../../store/social-posts';
+import { socialPostTypeOf } from '../../social-publishing/post-type';
 import { sourceKey, sourceLabel } from '../../social-publishing/source';
 import { NO_SOURCE_KEY, type Repositories, type SocialPostFilter } from './types';
 
@@ -98,6 +99,7 @@ function socialPostOut(r: Record<string, unknown>): SocialPostRecord {
     linkUrl: orUndefined(r.linkUrl as string | null),
     articleSource: orUndefined(r.articleSource as string | null),
     urlSource: orUndefined(r.urlSource as string | null),
+    type: socialPostTypeOf(r.type),
     affiliateLinks: jsonArray(r.affiliateLinks),
     providerPostId: orUndefined(r.providerPostId as string | null),
     publishedUrl: orUndefined(r.publishedUrl as string | null),
@@ -126,6 +128,7 @@ function socialPostIn(r: SocialPostRecord) {
     articleSource: r.articleSource ?? null,
     articleSourceKey: sourceKey(r.articleSource) || null,
     urlSource: r.urlSource ?? null,
+    type: socialPostTypeOf(r.type),
     affiliateLinks: (r.affiliateLinks as unknown as object) ?? undefined,
     providerPostId: r.providerPostId ?? null,
     publishedUrl: r.publishedUrl ?? null,
@@ -139,6 +142,7 @@ function socialPostIn(r: SocialPostRecord) {
 
 function socialPostWhere(filter: SocialPostFilter) {
   const where: Record<string, unknown> = {};
+  if (filter.type) where.type = filter.type;
   if (filter.provider) where.provider = filter.provider;
   if (filter.status) where.status = filter.status;
   if (filter.sourceKey === NO_SOURCE_KEY) where.articleSourceKey = null;
@@ -411,9 +415,10 @@ export const prismaRepositories: Repositories = {
       });
       return rows.map(socialPostOut);
     },
-    async sources() {
+    async sources(type) {
       const groups = await prisma.socialPost.groupBy({
         by: ['articleSourceKey'],
+        where: type ? { type } : undefined,
         _count: { _all: true },
         _max: { articleSource: true },
       });

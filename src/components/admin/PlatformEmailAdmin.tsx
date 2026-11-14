@@ -159,6 +159,8 @@ export function PlatformEmailAdmin() {
   // Lưu cấu hình Gmail rồi chuyển hướng tới Google để lấy refresh token.
   async function connectGmail() {
     const ok = await post({ action: 'gmail', ...gform }, 'gmail-connect', 'modal');
+    // OAuth cần tải tài liệu đầy đủ để rời app sang Google, không dùng client-side router.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     if (ok) window.location.href = '/api/admin/platform-email/gmail-auth';
   }
 

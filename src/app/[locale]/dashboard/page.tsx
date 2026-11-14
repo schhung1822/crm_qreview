@@ -21,7 +21,7 @@ import { SetupChecklist } from '@/components/SetupChecklist';
 import { TUTORIAL_SEEN_KEY, WelcomeTutorial } from '@/components/WelcomeTutorial';
 import { TokenChart, type SeriesDay } from '@/components/TokenChart';
 import { MetricRow, StatTile, StatusBadge } from '@/components/ui';
-import { getConnections, getProject } from '@/lib/data';
+import { locales } from '@/i18n/config';
 import {
   currencyCode,
   formatLocal,
@@ -85,10 +85,9 @@ function CostValue({
 export default function DashboardPage() {
   const t = useTranslations();
   const locale = useLocale();
-  const project = getProject();
-  const sites = getConnections().length;
 
   const [articles, setArticles] = useState<RealArticle[] | null>(null);
+  const [sites, setSites] = useState(0);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -127,6 +126,12 @@ export default function DashboardPage() {
       .then((r) => r.json())
       .then((d: { articles?: RealArticle[] }) => setArticles(d.articles ?? []))
       .catch(() => setArticles([]));
+  }, []);
+  const loadSites = useCallback(() => {
+    fetch('/api/connections')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { connections?: unknown[] } | null) => setSites(d?.connections?.length ?? 0))
+      .catch(() => setSites(0));
   }, []);
   const loadUsage = useCallback(() => {
     fetch('/api/ai-usage')
@@ -193,10 +198,11 @@ export default function DashboardPage() {
   }, [chartRange, chartFrom, chartTo]);
   useEffect(() => {
     loadArticles();
+    loadSites();
     loadUsage();
     loadCitations();
     loadStats();
-  }, [loadArticles, loadUsage, loadCitations, loadStats]);
+  }, [loadArticles, loadSites, loadUsage, loadCitations, loadStats]);
   useEffect(() => {
     loadChart();
   }, [loadChart]);
@@ -249,7 +255,7 @@ export default function DashboardPage() {
     <Page
       title={t('dashboard.title')}
       subtitle={t('dashboard.subtitle', {
-        locales: project.supportedLocales.length,
+        locales: locales.length,
         sites,
       })}
       primaryAction={{

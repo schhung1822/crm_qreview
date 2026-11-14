@@ -23,3 +23,20 @@ export function requestBaseUrl(req: Request): string {
     return '';
   }
 }
+
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1']);
+
+// Request có đến từ máy dev (localhost) không, dựa trên host mà trình duyệt thực sự gọi.
+// Dùng để phát hiện cấu hình "chạy app ở máy local nhưng APP_URL trỏ lên server thật": file do
+// request này ghi ra chỉ nằm trên đĩa máy local, còn URL công khai lại trỏ tới server khác → 404.
+export function isLocalRequest(req: Request): boolean {
+  const host =
+    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || req.headers.get('host')?.trim() || '';
+  let hostname = '';
+  try {
+    hostname = host ? new URL(`http://${host}`).hostname : new URL(req.url).hostname;
+  } catch {
+    return false;
+  }
+  return LOCAL_HOSTNAMES.has(hostname.toLowerCase());
+}

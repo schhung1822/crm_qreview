@@ -7,6 +7,8 @@ import { getRepos } from '../data/repos';
 import { NO_SOURCE_KEY, type SocialPostFilter, type SocialPostSource } from '../data/repos/types';
 import type { SocialMediaType } from '../social-publishing';
 import type { SocialImageProcessingOptions } from '../social-publishing/image-processing';
+import { DEFAULT_SOCIAL_POST_TYPE, type SocialPostType } from '../social-publishing/post-type';
+import { sourceKey } from '../social-publishing/source';
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
@@ -36,6 +38,8 @@ export interface SocialPostRecord {
   articleSource?: string;
   // Link bài viết nguồn tham khảo (tùy chọn). Chỉ để tra cứu nội bộ, KHÔNG gửi lên mạng xã hội.
   urlSource?: string;
+  // Chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị.
+  type: SocialPostType;
   // Mỗi link affiliate sẽ thành MỘT comment riêng dưới bài Facebook đã đăng.
   affiliateLinks?: string[];
   providerPostId?: string;
@@ -47,9 +51,12 @@ export interface SocialPostRecord {
   createdAt: string;
 }
 
-export interface SocialPostInput extends Omit<SocialPostRecord, 'id' | 'batchId' | 'createdAt' | 'mediaUrls'> {
+export interface SocialPostInput
+  extends Omit<SocialPostRecord, 'id' | 'batchId' | 'createdAt' | 'mediaUrls' | 'type'> {
   batchId?: string;
   mediaUrls?: string[];
+  // Bỏ trống = DEFAULT_SOCIAL_POST_TYPE (tin công nghệ).
+  type?: SocialPostType;
 }
 
 function genId(): string {
@@ -72,10 +79,12 @@ export async function listSocialPostPage(
   return { posts: page.rows, totalBatches: page.totalBatches };
 }
 
-// Danh sách nguồn + số lượng, dùng dựng bộ lọc nguồn ở giao diện.
-export async function listSocialPostSources(): Promise<{ sources: SocialPostSource[]; missing: number }> {
+// Danh sách nguồn + số lượng, dùng dựng bộ lọc nguồn ở giao diện. type = chỉ trong một chuyên mục.
+export async function listSocialPostSources(
+  type?: SocialPostType,
+): Promise<{ sources: SocialPostSource[]; missing: number }> {
   const repos = await getRepos();
-  const { rows, missing } = await repos.socialPosts.sources();
+  const { rows, missing } = await repos.socialPosts.sources(type);
   return {
     sources: rows.sort((a, b) => a.label.localeCompare(b.label, 'vi')),
     missing,
@@ -109,10 +118,49 @@ export async function addSocialPosts(inputs: SocialPostInput[]): Promise<SocialP
     id: genId(),
     batchId: input.batchId || fallbackBatchId,
     mediaUrls: input.mediaUrls ?? [],
+    type: input.type ?? DEFAULT_SOCIAL_POST_TYPE,
     createdAt: now,
   }));
   await repos.socialPosts.insertMany(records);
   return records;
+}
+
+// "Ngày" của bài tính theo giờ Việt Nam (UTC+7, không có giờ mùa hè).
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function vnDayRange(at: Date): { start: Date; end: Date } {
+  const shifted = at.getTime() + VN_OFFSET_MS;
+  const start = shifted - (((shifted % DAY_MS) + DAY_MS) % DAY_MS) - VN_OFFSET_MS;
+  return { start: new Date(start), end: new Date(start + DAY_MS) };
+}
+
+// So khớp tiêu đề không phân biệt hoa/thường, khoảng trắng thừa, dạng Unicode tổ hợp/dựng sẵn.
+function normalizeTitle(value: string | undefined): string {
+  return (value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// Tin trùng = cùng NGÀY (giờ VN) + cùng NGUỒN (articleSource, gom theo sourceKey) + cùng TIÊU ĐỀ.
+// Bài không có tiêu đề thì không đủ căn cứ để coi là trùng → luôn nhận.
+export async function findDuplicateSocialPost(input: {
+  title?: string;
+  articleSource?: string;
+  at?: Date;
+}): Promise<SocialPostRecord | null> {
+  const title = normalizeTitle(input.title);
+  if (!title) return null;
+  const key = sourceKey(input.articleSource);
+  const { start, end } = vnDayRange(input.at ?? new Date());
+  const repos = await getRepos();
+  const rows = await repos.socialPosts.since(start.toISOString());
+  return (
+    rows.find(
+      (row) =>
+        new Date(row.createdAt) < end &&
+        sourceKey(row.articleSource) === key &&
+        normalizeTitle(row.title) === title,
+    ) ?? null
+  );
 }
 
 export async function deleteSocialPost(id: string): Promise<void> {

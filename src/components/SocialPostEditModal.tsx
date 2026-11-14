@@ -14,10 +14,14 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialImageProcessingFields } from '@/components/SocialImageProcessingFields';
+import { SocialPostAiSummary } from '@/components/SocialPostAiSummary';
+import { SocialPostTypeSelect } from '@/components/SocialPostTypeSelect';
 import { SocialTextOverlayFields } from '@/components/SocialTextOverlayFields';
 import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
 import type { SocialProvider } from '@/lib/connection-providers';
 import type { SocialMediaType } from '@/lib/social-publishing';
+import { socialPostTypeOf } from '@/lib/social-publishing/post-type';
+import { threadReplyIssues } from '@/lib/social-publishing/threads-text';
 import {
   ALL_SOCIAL_COMPOSER_TYPES,
   composerTypeMediaType,
@@ -111,6 +115,7 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
   );
   const [linkUrl, setLinkUrl] = useState(post.linkUrl || '');
   const [articleSource, setArticleSource] = useState(post.articleSource || '');
+  const [postType, setPostType] = useState(() => socialPostTypeOf(post.type));
   const [urlSource, setUrlSource] = useState(post.urlSource || '');
   const [affiliateLinksText, setAffiliateLinksText] = useState(
     (post.affiliateLinks ?? []).join('\n'),
@@ -290,6 +295,7 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
           linkUrl: linkUrl.trim() || undefined,
           articleSource: articleSource.trim() || undefined,
           urlSource: urlSource.trim() || undefined,
+          type: postType,
           affiliateLinks: affiliateLinks.length ? affiliateLinks : undefined,
           privacy: hasTikTok ? privacy : undefined,
           imageProcessing:
@@ -314,11 +320,15 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
       }
       const results = Array.isArray(data.results) ? data.results : [];
       const failed = results.filter((item: { ok?: boolean }) => item.ok === false).length;
+      const replyIssues = threadReplyIssues(results);
+      const summary = failed
+        ? `Đã đăng ${results.length - failed}/${results.length} kênh. Một số kênh đăng thất bại.`
+        : 'Đã lưu chỉnh sửa và đăng bài thành công.';
       await onPublished(
-        failed
-          ? `Đã đăng ${results.length - failed}/${results.length} kênh. Một số kênh đăng thất bại.`
-          : 'Đã lưu chỉnh sửa và đăng bài thành công.',
-        failed > 0,
+        replyIssues.length
+          ? `${summary} Một số phần trả lời Threads chưa đăng được — ${replyIssues.join(' | ')}`
+          : summary,
+        failed > 0 || replyIssues.length > 0,
       );
     } catch {
       setError('Không thể kết nối máy chủ. Vui lòng thử lại.');
@@ -369,6 +379,7 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
                 onChange={setTitle}
                 autoComplete="off"
               />
+              <SocialPostTypeSelect value={postType} onChange={setPostType} />
               <TextField
                 label="Nguồn bài viết (tùy chọn)"
                 value={articleSource}
@@ -386,6 +397,12 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
                 autoComplete="off"
                 placeholder="https://example.com/bai-tham-khao"
                 helpText="Link bài tham khảo để mở lại khi cần. Chỉ lưu nội bộ, không gửi lên mạng xã hội."
+              />
+              <SocialPostAiSummary
+                url={urlSource}
+                title={title}
+                currentText={text}
+                onApply={setText}
               />
               <TextField
                 label={

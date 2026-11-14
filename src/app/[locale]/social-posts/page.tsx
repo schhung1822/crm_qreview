@@ -1,30 +1,52 @@
 'use client';
 
 import {
+  ActionList,
   Badge,
   Banner,
   BlockStack,
   Button,
-  ButtonGroup,
   Card,
   EmptyState,
+  Icon,
   InlineGrid,
   InlineStack,
+  Modal,
   Page,
   Pagination,
+  Popover,
   Select,
+  Tabs,
   Text,
   TextField,
-  Thumbnail,
+  Tooltip,
 } from '@shopify/polaris';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialPostEditModal } from '@/components/SocialPostEditModal';
 import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
-import { ChevronDownIcon, ChevronUpIcon } from '@/components/icons';
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  DeleteIcon,
+  ExternalIcon,
+  FilterIcon,
+  MenuHorizontalIcon,
+  PlayCircleIcon,
+  RefreshIcon,
+  SearchIcon,
+} from '@/components/icons';
 import { SOCIAL_PROVIDERS, type SocialProvider } from '@/lib/connection-providers';
 import { SOCIAL_IMAGE_TEXT_MODE } from '@/lib/social-publishing/image-overlay';
+import {
+  DEFAULT_SOCIAL_POST_TYPE,
+  SOCIAL_POST_TYPE_KEY,
+  SOCIAL_POST_TYPES,
+  type SocialPostType,
+} from '@/lib/social-publishing/post-type';
 import { isSourceUrl, sourceLabel } from '@/lib/social-publishing/source';
+import { threadReplyIssues } from '@/lib/social-publishing/threads-text';
 import type { SocialPostRecord } from '@/lib/store/social-posts';
 
 type StatusFilter = 'all' | SocialPostRecord['status'];
@@ -36,6 +58,10 @@ type SourceFilter = string;
 const NO_SOURCE = '__none__';
 // Số LẦN ĐĂNG mỗi trang (không phải số hàng — một lần đăng nhiều kênh vẫn hiện trọn nhóm).
 const PAGE_SIZE = 20;
+// Giữ dải thumbnail trong phần mở rộng ngắn và dễ quét.
+const MAX_GALLERY = 8;
+
+const STATUSES: SocialPostRecord['status'][] = ['pending_review', 'published', 'processing', 'failed'];
 
 interface SocialPostGroup {
   key: string;
@@ -47,25 +73,13 @@ interface SocialPostGroup {
   errors: Array<{ provider: SocialProvider; error: string }>;
 }
 
+// Tên thương hiệu — giữ nguyên, không dịch.
 const PROVIDER_LABEL: Record<SocialProvider, string> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
   tiktok: 'TikTok',
   threads: 'Threads',
   youtube: 'YouTube',
-};
-
-const MEDIA_LABEL: Record<SocialPostRecord['mediaType'], string> = {
-  text: 'Bài viết',
-  image: 'Hình ảnh',
-  video: 'Video',
-};
-
-const STATUS_LABEL: Record<SocialPostRecord['status'], string> = {
-  pending_review: 'Chờ duyệt',
-  published: 'Đã đăng',
-  processing: 'Đang xử lý',
-  failed: 'Lỗi',
 };
 
 const STATUS_TONE: Record<
@@ -85,23 +99,6 @@ function formatDate(value: string): string {
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(date);
-}
-
-function previewText(post: SocialPostRecord): string {
-  const source = post.text || post.title || '';
-  return source.length > 180 ? `${source.slice(0, 180)}...` : source;
-}
-
-function mediaSummary(post: SocialPostRecord, imageTextLabel: string): string {
-  if (post.mediaType === 'image') {
-    const label =
-      post.imageProcessing?.mode === SOCIAL_IMAGE_TEXT_MODE
-        ? imageTextLabel
-        : MEDIA_LABEL[post.mediaType];
-    return `${label} · ${post.mediaUrls.length} ảnh`;
-  }
-  if (post.mediaType === 'video') return MEDIA_LABEL[post.mediaType];
-  return MEDIA_LABEL[post.mediaType];
 }
 
 function groupStatus(posts: SocialPostRecord[]): SocialPostRecord['status'] {
@@ -143,16 +140,33 @@ function makeGroups(posts: SocialPostRecord[]): SocialPostGroup[] {
     .sort((a, b) => (a.primary.createdAt < b.primary.createdAt ? 1 : -1));
 }
 
+// Link trong phần chi tiết: chỉ render <a> khi là http(s) — chặn javascript: URI.
+function SafeLink({ value }: { value: string }) {
+  return isSourceUrl(value) ? (
+    <a href={value} target="_blank" rel="noreferrer">
+      {value}
+    </a>
+  ) : (
+    <>{value}</>
+  );
+}
+
 export default function SocialPostsPage() {
+  const t = useTranslations('socialPosts');
   const imageTextCopy = useSocialImageTextCopy();
+  // Tab chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị (cột type của SocialPost).
+  const [postType, setPostType] = useState<SocialPostType>(DEFAULT_SOCIAL_POST_TYPE);
   const [posts, setPosts] = useState<SocialPostRecord[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  // Ô tìm kiếm nay gọi server → trì hoãn để không bắn request theo từng phím gõ.
+  // Ô tìm kiếm gọi server → trì hoãn để không bắn request theo từng phím gõ.
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [provider, setProvider] = useState<ProviderFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [source, setSource] = useState<SourceFilter>('');
+  // Mobile: các ô lọc gập sau nút "Bộ lọc"; desktop luôn hiện (xem .sp-filters ở globals.css).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [totalBatches, setTotalBatches] = useState(0);
   const [sourceRows, setSourceRows] = useState<
@@ -160,7 +174,9 @@ export default function SocialPostsPage() {
   >([]);
   const [missingSource, setMissingSource] = useState(0);
   const [deletingKey, setDeletingKey] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<SocialPostGroup | null>(null);
   const [approvingKey, setApprovingKey] = useState('');
+  const [menuKey, setMenuKey] = useState('');
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   const [editingGroup, setEditingGroup] = useState<SocialPostGroup | null>(null);
   const [notice, setNotice] = useState<{
@@ -176,11 +192,12 @@ export default function SocialPostsPage() {
   // Đổi bộ lọc → về trang đầu, tránh đứng ở trang 5 của một tập kết quả đã khác.
   useEffect(() => {
     setOffset(0);
-  }, [debouncedQuery, provider, source, status]);
+  }, [debouncedQuery, postType, provider, source, status]);
 
   const load = useCallback(async () => {
     setError('');
     const params = new URLSearchParams({
+      type: String(postType),
       limit: String(PAGE_SIZE),
       offset: String(offset),
     });
@@ -191,7 +208,7 @@ export default function SocialPostsPage() {
     const response = await fetch(`/api/social-posts?${params.toString()}`);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      setError(data.error || 'Không thể tải danh sách bài đăng mạng xã hội');
+      setError(data.error || t('errors.load'));
       setPosts([]);
       return;
     }
@@ -199,25 +216,36 @@ export default function SocialPostsPage() {
     setTotalBatches(data.totalBatches ?? 0);
     setSourceRows(data.sources ?? []);
     setMissingSource(data.missingSource ?? 0);
-  }, [debouncedQuery, offset, provider, source, status]);
+  }, [debouncedQuery, offset, postType, provider, source, status, t]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Danh sách nguồn do server dựng từ TOÀN BỘ bài (không theo bộ lọc đang chọn).
+  async function refreshPosts() {
+    setRefreshing(true);
+    try {
+      await load();
+    } catch {
+      setError(t('errors.network'));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  // Danh sách nguồn do server dựng theo chuyên mục đang xem (không theo các bộ lọc khác).
   const sourceOptions = useMemo(
     () => [
-      { label: 'Tất cả nguồn', value: '' },
+      { label: t('allSources'), value: '' },
       ...sourceRows.map((row) => ({
         label: `${row.label} (${row.count})`,
         value: row.key,
       })),
       ...(missingSource
-        ? [{ label: `Chưa có nguồn (${missingSource})`, value: NO_SOURCE }]
+        ? [{ label: t('noSourceOption', { n: missingSource }), value: NO_SOURCE }]
         : []),
     ],
-    [missingSource, sourceRows],
+    [missingSource, sourceRows, t],
   );
 
   // Nguồn đang lọc có thể biến mất sau khi xóa bài — trả bộ lọc về "Tất cả nguồn".
@@ -232,6 +260,38 @@ export default function SocialPostsPage() {
 
   const groupedPosts = useMemo(() => makeGroups(posts ?? []), [posts]);
 
+  const activeFilterCount =
+    (provider !== 'all' ? 1 : 0) + (status !== 'all' ? 1 : 0) + (source ? 1 : 0);
+  const filterLabel = activeFilterCount
+    ? t('filtersActive', { n: activeFilterCount })
+    : t('filters');
+
+  const typeTabs = SOCIAL_POST_TYPES.map((type) => ({
+    id: `social-posts-type-${type}`,
+    content: t(`types.${SOCIAL_POST_TYPE_KEY[type]}`),
+    panelID: 'social-posts-type-panel',
+  }));
+
+  function changeType(index: number) {
+    const next = SOCIAL_POST_TYPES[index];
+    if (!next || next === postType) return;
+    // Danh sách nguồn mỗi chuyên mục một khác → bỏ lọc nguồn và hiện trạng thái tải.
+    setSource('');
+    setPosts(null);
+    setPostType(next);
+  }
+
+  function mediaSummary(post: SocialPostRecord): string {
+    if (post.mediaType === 'image') {
+      const label =
+        post.imageProcessing?.mode === SOCIAL_IMAGE_TEXT_MODE
+          ? imageTextCopy.label
+          : t('media.image');
+      return t('mediaImages', { label, n: post.mediaUrls.length });
+    }
+    return t(`media.${post.mediaType}`);
+  }
+
   async function deleteGroup(group: SocialPostGroup) {
     setDeletingKey(group.key);
     setError('');
@@ -243,13 +303,16 @@ export default function SocialPostsPage() {
         );
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
-          setError(data.error || 'Không thể xóa bản ghi bài đăng');
+          setError(data.error || t('errors.delete'));
           return;
         }
       }
       await load();
+    } catch {
+      setError(t('errors.network'));
     } finally {
       setDeletingKey('');
+      setConfirmDelete(null);
     }
   }
 
@@ -280,18 +343,14 @@ export default function SocialPostsPage() {
           title: post.title || undefined,
           text: post.text,
           mediaType: post.mediaType,
-          mediaUrl:
-            post.mediaType === 'video'
-              ? mediaUrls[0]
-              : post.mediaType === 'image'
-                ? mediaUrls[0]
-                : undefined,
+          mediaUrl: post.mediaType === 'text' ? undefined : mediaUrls[0],
           mediaUrls: post.mediaType === 'image' ? mediaUrls : undefined,
           // Giữ link bài gốc cho MỌI loại nội dung: với bài ảnh/video nền tảng không dùng tới,
           // nhưng đây là link tra cứu nội bộ nên không được rơi mất khi duyệt.
           linkUrl: post.linkUrl || undefined,
           articleSource: post.articleSource || undefined,
           urlSource: post.urlSource || undefined,
+          type: post.type ?? postType,
           affiliateLinks: post.affiliateLinks?.length ? post.affiliateLinks : undefined,
           privacy: group.providers.includes('tiktok') ? 'SELF_ONLY' : undefined,
           imageProcessing:
@@ -308,34 +367,294 @@ export default function SocialPostsPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(data.error || 'Không thể duyệt và đăng bài');
+        setError(data.error || t('errors.approve'));
         return;
       }
       const results = Array.isArray(data.results) ? data.results : [];
       const failed = results.filter((item: { ok?: boolean }) => item.ok === false).length;
+      const replyIssues = threadReplyIssues(results);
+      const summary = failed
+        ? t('approvedPartial', { ok: results.length - failed, total: results.length })
+        : t('approvedAll');
       setNotice({
-        tone: failed ? 'warning' : 'success',
-        message: failed
-          ? `Đã duyệt và đăng ${results.length - failed}/${results.length} kênh. Một số kênh đăng thất bại.`
-          : 'Đã duyệt và đăng bài thành công.',
+        tone: failed || replyIssues.length ? 'warning' : 'success',
+        message: replyIssues.length
+          ? t('threadsIssues', { summary, issues: replyIssues.join(' | ') })
+          : summary,
       });
       await load();
     } catch {
-      setError('Không thể kết nối máy chủ. Vui lòng thử lại.');
+      setError(t('errors.network'));
     } finally {
       setApprovingKey('');
     }
   }
 
   const loading = posts === null;
+  const busy = Boolean(approvingKey || deletingKey);
+
+  function renderDetails(group: SocialPostGroup) {
+    const post = group.primary;
+    const media = post.mediaUrls.slice(0, MAX_GALLERY);
+    const infoRows: Array<{ label: string; value: ReactNode; help?: string }> = [
+      {
+        label: t('channelsLabel'),
+        value: group.posts
+          .map((item) => `${item.connectionLabel} - ${PROVIDER_LABEL[item.provider]}`)
+          .join(', '),
+      },
+      {
+        label: t('mediaTypeLabel'),
+        value: `${mediaSummary(post)} · ${t('providerCount', { n: group.providers.length })}`,
+      },
+    ];
+    if (post.articleSource)
+      infoRows.push({ label: t('articleSourceLabel'), value: <SafeLink value={post.articleSource} /> });
+    if (post.urlSource)
+      infoRows.push({ label: t('urlSourceLabel'), value: <SafeLink value={post.urlSource} /> });
+    if (post.linkUrl)
+      infoRows.push({ label: t('linkUrlLabel'), value: <SafeLink value={post.linkUrl} /> });
+    if (post.affiliateLinks?.length)
+      infoRows.push({
+        label: t('affiliateLabel'),
+        help: t('affiliateHelp'),
+        value: (
+          <span className="sp-info__list">
+            {post.affiliateLinks.map((link, index) => (
+              <span key={`${group.key}-aff-${index}`}>
+                <SafeLink value={link} />
+              </span>
+            ))}
+          </span>
+        ),
+      });
+    if (post.originalMediaUrls?.length)
+      infoRows.push({
+        label: t('originalMediaLabel'),
+        value: t('originalMediaValue', { n: post.originalMediaUrls.length }),
+      });
+
+    return (
+      <div className="sp-details">
+        {group.errors.length ? (
+          <Banner tone="critical" title={t('detailErrors')}>
+            <BlockStack gap="100">
+              {group.errors.map((item, index) => (
+                <Text key={`${group.key}-error-${index}`} as="p" breakWord>
+                  {PROVIDER_LABEL[item.provider]}: {item.error}
+                </Text>
+              ))}
+            </BlockStack>
+          </Banner>
+        ) : null}
+
+        {post.text ? (
+          <section className="sp-details__section">
+            <Text as="h3" variant="headingSm">
+              {t('detailContent')}
+            </Text>
+            <div className="sp-details__text">
+              <Text as="p" breakWord>
+                {post.text}
+              </Text>
+            </div>
+          </section>
+        ) : null}
+
+        {media.length ? (
+          <section className="sp-details__section">
+            <Text as="h3" variant="headingSm">
+              {t('detailMedia', { n: post.mediaUrls.length })}
+            </Text>
+            <div className="sp-gallery">
+              {media.map((url, index) => (
+                <a
+                  key={`${group.key}-${url}`}
+                  className="sp-gallery__item"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={t('openMedia', { n: index + 1 })}
+                >
+                  {post.mediaType === 'video' ? (
+                    <span className="sp-gallery__video">
+                      <Icon source={PlayCircleIcon} tone="subdued" />
+                    </span>
+                  ) : (
+                    // Ảnh từ URL ngoài tùy ý → dùng <img> thường, không qua next/image.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt={t('imageAlt', { n: index + 1 })} loading="lazy" />
+                  )}
+                </a>
+              ))}
+              {post.mediaUrls.length > MAX_GALLERY ? (
+                <span className="sp-gallery__more">
+                  {t('moreMedia', { n: post.mediaUrls.length - MAX_GALLERY })}
+                </span>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        <section className="sp-details__section">
+          <Text as="h3" variant="headingSm">
+            {t('detailInfo')}
+          </Text>
+          <dl className="sp-info">
+            {infoRows.map((row) => (
+              <div key={row.label} className="sp-info__row">
+                <dt>
+                  <Text as="span" variant="bodySm" tone="subdued">
+                    {row.label}
+                  </Text>
+                  {row.help ? (
+                    <Text as="span" variant="bodyXs" tone="subdued">
+                      {row.help}
+                    </Text>
+                  ) : null}
+                </dt>
+                <dd>
+                  <Text as="span" variant="bodySm" breakWord>
+                    {row.value}
+                  </Text>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+    );
+  }
+
+  function renderGroup(group: SocialPostGroup) {
+    const post = group.primary;
+    const expanded = expandedKeys.has(group.key);
+    const pending = group.status === 'pending_review';
+    const sourceUrl = post.urlSource && isSourceUrl(post.urlSource) ? post.urlSource : '';
+    // Thao tác phụ gom vào menu "..." cho gọn hàng nút.
+    const menuItems = [
+      ...group.publishedUrls.slice(1).map((item) => ({
+        content: `${t('viewPost')} · ${PROVIDER_LABEL[item.provider]}`,
+        icon: ExternalIcon,
+        url: item.url,
+        external: true,
+      })),
+      ...(post.linkUrl && isSourceUrl(post.linkUrl)
+        ? [{ content: t('openLink'), icon: ExternalIcon, url: post.linkUrl, external: true }]
+        : []),
+      {
+        content: t('delete'),
+        icon: DeleteIcon,
+        destructive: true,
+        disabled: busy,
+        onAction: () => {
+          setMenuKey('');
+          setConfirmDelete(group);
+        },
+      },
+    ];
+
+    return (
+      <Card key={group.key} padding="300">
+        <BlockStack gap="200">
+          {/* Mobile: nội dung trên, hàng nút dưới. PC: hàng nút dồn về góc phải. */}
+          <div className="sp-card__top">
+            <div className="sp-card__main">
+              <BlockStack gap="150">
+                <div className="sp-clamp-2">
+                  <Text as="h2" variant="headingSm" breakWord>
+                    {post.title || t('untitled')}
+                  </Text>
+                </div>
+                <InlineStack gap="150" blockAlign="center">
+                  <Badge tone={STATUS_TONE[group.status]}>{t(`status.${group.status}`)}</Badge>
+                  <InlineStack gap="050" wrap={false}>
+                    {group.providers.map((item) => (
+                      <ProviderLogo key={item} id={item} size={18} />
+                    ))}
+                  </InlineStack>
+                  <Text as="span" variant="bodySm" tone="subdued">
+                    {formatDate(post.createdAt)}
+                  </Text>
+                  {post.articleSource ? (
+                    <Badge tone="info" size="small">
+                      {t('sourceBadge', { source: sourceLabel(post.articleSource) })}
+                    </Badge>
+                  ) : null}
+                </InlineStack>
+              </BlockStack>
+            </div>
+
+            <div className="sp-card__actions">
+              <div className="sp-card__buttons">
+                {pending ? (
+                  <Button
+                    variant="primary"
+                    loading={approvingKey === group.key}
+                    disabled={busy}
+                    onClick={() => void approveGroup(group)}
+                  >
+                    {t('approve')}
+                  </Button>
+                ) : null}
+                {pending ? (
+                  <Button disabled={busy} onClick={() => setEditingGroup(group)}>
+                    {t('edit')}
+                  </Button>
+                ) : null}
+                {sourceUrl ? (
+                  <Button url={sourceUrl} target="_blank" icon={ExternalIcon}>
+                    {t('openSource')}
+                  </Button>
+                ) : null}
+                {group.publishedUrls[0] ? (
+                  <Button url={group.publishedUrls[0].url} target="_blank" icon={ExternalIcon}>
+                    {t('viewPost')}
+                  </Button>
+                ) : null}
+              </div>
+              <div className="sp-card__icons">
+                <Popover
+                  active={menuKey === group.key}
+                  onClose={() => setMenuKey('')}
+                  preferredAlignment="right"
+                  activator={
+                    <Button
+                      icon={MenuHorizontalIcon}
+                      accessibilityLabel={t('moreActions')}
+                      loading={deletingKey === group.key}
+                      onClick={() =>
+                        setMenuKey((current) => (current === group.key ? '' : group.key))
+                      }
+                    />
+                  }
+                >
+                  <ActionList actionRole="menuitem" items={menuItems} />
+                </Popover>
+                <Button
+                  variant="tertiary"
+                  icon={expanded ? ChevronUpIcon : ChevronDownIcon}
+                  ariaExpanded={expanded}
+                  accessibilityLabel={expanded ? t('collapse') : t('expand')}
+                  onClick={() => toggleExpanded(group.key)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {expanded ? renderDetails(group) : null}
+        </BlockStack>
+      </Card>
+    );
+  }
 
   return (
     <Page
-      title="Bài đăng mạng xã hội"
-      subtitle="Quản lý lịch sử đăng bài, xem lại media đã xử lý và mở bài đăng trên từng nền tảng"
-      primaryAction={{ content: 'Đăng bài mới', url: '/social-publish' }}
+      title={t('title')}
+      subtitle={t('subtitle')}
+      primaryAction={{ content: t('newPost'), url: '/social-publish' }}
     >
-      <BlockStack gap="400">
+      <BlockStack gap="300">
         {error ? <Banner tone="critical">{error}</Banner> : null}
         {notice ? (
           <Banner tone={notice.tone} onDismiss={() => setNotice(null)}>
@@ -343,321 +662,160 @@ export default function SocialPostsPage() {
           </Banner>
         ) : null}
 
-        <Card>
-          <InlineGrid columns={{ xs: 1, md: 4 }} gap="300">
-            <TextField
-              label="Tìm kiếm"
-              value={query}
-              onChange={setQuery}
-              autoComplete="off"
-              placeholder="Tiêu đề, nội dung, tài khoản, mã bài..."
-              clearButton
-              onClearButtonClick={() => setQuery('')}
-            />
-            <Select
-              label="Nền tảng"
-              value={provider}
-              onChange={(value) => setProvider(value as ProviderFilter)}
-              options={[
-                { label: 'Tất cả nền tảng', value: 'all' },
-                ...SOCIAL_PROVIDERS.map((item) => ({
-                  label: PROVIDER_LABEL[item],
-                  value: item,
-                })),
-              ]}
-            />
-            <Select
-              label="Trạng thái"
-              value={status}
-              onChange={(value) => setStatus(value as StatusFilter)}
-              options={[
-                { label: 'Tất cả trạng thái', value: 'all' },
-                { label: STATUS_LABEL.pending_review, value: 'pending_review' },
-                { label: STATUS_LABEL.published, value: 'published' },
-                { label: STATUS_LABEL.processing, value: 'processing' },
-                { label: STATUS_LABEL.failed, value: 'failed' },
-              ]}
-            />
-            <Select
-              label="Nguồn bài viết"
-              value={source}
-              onChange={setSource}
-              options={sourceOptions}
-              disabled={sourceOptions.length <= 1}
-              helpText={
-                sourceOptions.length <= 1 ? 'Chưa có bài nào ghi nguồn.' : undefined
-              }
-            />
-          </InlineGrid>
+        <Card padding="0">
+          <Tabs
+            tabs={typeTabs}
+            selected={SOCIAL_POST_TYPES.indexOf(postType)}
+            onSelect={changeType}
+            fitted
+          />
+        </Card>
+
+        <Card padding={{ xs: '300', sm: '400' }}>
+          <BlockStack gap="300">
+            <div className="sp-search">
+              <div className="sp-search__field">
+                <TextField
+                  label={t('searchLabel')}
+                  labelHidden
+                  prefix={<Icon source={SearchIcon} tone="subdued" />}
+                  value={query}
+                  onChange={setQuery}
+                  autoComplete="off"
+                  placeholder={t('searchPlaceholder')}
+                  clearButton
+                  onClearButtonClick={() => setQuery('')}
+                />
+              </div>
+              {/* Nút chỉ có biểu tượng cho gọn; nhãn nằm ở tooltip + accessibilityLabel. */}
+              <div className="sp-search__actions">
+                <Tooltip content={t('refresh')}>
+                  <Button
+                    icon={RefreshIcon}
+                    loading={refreshing}
+                    disabled={loading}
+                    onClick={() => void refreshPosts()}
+                    accessibilityLabel={t('refresh')}
+                  />
+                </Tooltip>
+                {/* Nút bộ lọc chỉ cần trên mobile — desktop luôn hiện các ô lọc (.sp-filter-toggle). */}
+                <div className="sp-filter-toggle">
+                  <Tooltip content={filterLabel}>
+                    <Button
+                      icon={FilterIcon}
+                      pressed={filtersOpen || activeFilterCount > 0}
+                      onClick={() => setFiltersOpen((open) => !open)}
+                      ariaExpanded={filtersOpen}
+                      ariaControls="social-posts-filters"
+                      accessibilityLabel={filterLabel}
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+            </div>
+            <div
+              id="social-posts-filters"
+              className="sp-filters"
+              data-open={filtersOpen ? 'true' : 'false'}
+            >
+              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                <Select
+                  label={t('providerLabel')}
+                  value={provider}
+                  onChange={(value) => setProvider(value as ProviderFilter)}
+                  options={[
+                    { label: t('allProviders'), value: 'all' },
+                    ...SOCIAL_PROVIDERS.map((item) => ({
+                      label: PROVIDER_LABEL[item],
+                      value: item,
+                    })),
+                  ]}
+                />
+                <Select
+                  label={t('statusLabel')}
+                  value={status}
+                  onChange={(value) => setStatus(value as StatusFilter)}
+                  options={[
+                    { label: t('allStatuses'), value: 'all' },
+                    ...STATUSES.map((item) => ({ label: t(`status.${item}`), value: item })),
+                  ]}
+                />
+                <Select
+                  label={t('sourceLabel')}
+                  value={source}
+                  onChange={setSource}
+                  options={sourceOptions}
+                  disabled={sourceOptions.length <= 1}
+                  helpText={sourceOptions.length <= 1 ? t('noSourceHelp') : undefined}
+                />
+              </InlineGrid>
+            </div>
+          </BlockStack>
         </Card>
 
         {loading ? (
           <Card>
             <Text as="p" tone="subdued">
-              Đang tải lịch sử bài đăng...
+              {t('loading')}
             </Text>
           </Card>
         ) : groupedPosts.length === 0 ? (
           <Card>
             <EmptyState
-              heading="Chưa có bài đăng phù hợp"
-              action={{ content: 'Đăng bài mới', url: '/social-publish' }}
+              heading={t('emptyHeading')}
+              action={{ content: t('newPost'), url: '/social-publish' }}
               image="/images/logo_duongban.webp"
             >
-              <p>Lịch sử sẽ được lưu sau mỗi lần đăng từ trang Đăng mạng xã hội.</p>
+              <p>{t('emptyBody')}</p>
             </EmptyState>
           </Card>
         ) : (
-          <BlockStack gap="200">
-            {groupedPosts.map((group) => {
-              const post = group.primary;
-              const expanded = expandedKeys.has(group.key);
-              return (
-                <Card key={group.key}>
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" gap="300" blockAlign="center">
-                      <InlineStack gap="200" blockAlign="center" wrap={false}>
-                        <InlineStack gap="100" wrap={false}>
-                          {group.providers.map((item) => (
-                            <ProviderLogo key={item} id={item} size={28} />
-                          ))}
-                        </InlineStack>
-                        <BlockStack gap="100">
-                          <InlineStack gap="200" blockAlign="center">
-                            <Text as="h2" variant="headingSm">
-                              {post.title || '(Không tiêu đề)'}
-                            </Text>
-                            <Badge tone={STATUS_TONE[group.status]}>
-                              {STATUS_LABEL[group.status]}
-                            </Badge>
-                            {post.articleSource ? (
-                              <Badge tone="info">{`Nguồn: ${sourceLabel(post.articleSource)}`}</Badge>
-                            ) : null}
-                          </InlineStack>
-                          <Text as="p" tone="subdued">
-                            {group.posts
-                              .map(
-                                (item) =>
-                                  `${item.connectionLabel} - ${PROVIDER_LABEL[item.provider]}`,
-                              )
-                              .join(', ')}{' '}
-                            · {formatDate(post.createdAt)}
-                            {/* Chỉ hiện khi có link, và chỉ khi là http(s) — chặn javascript: URI. */}
-                            {post.urlSource && isSourceUrl(post.urlSource) ? (
-                              <>
-                                {' · '}
-                                <a href={post.urlSource} target="_blank" rel="noreferrer">
-                                  Xem bài viết nguồn
-                                </a>
-                              </>
-                            ) : null}
-                            {post.linkUrl && isSourceUrl(post.linkUrl) ? (
-                              <>
-                                {' · '}
-                                <a href={post.linkUrl} target="_blank" rel="noreferrer">
-                                  Link đính kèm
-                                </a>
-                              </>
-                            ) : null}
-                          </Text>
-                        </BlockStack>
-                      </InlineStack>
-                      <ButtonGroup>
-                        {group.status === 'pending_review' ? (
-                          <Button
-                            variant="primary"
-                            loading={approvingKey === group.key}
-                            disabled={Boolean(approvingKey || deletingKey)}
-                            onClick={() => void approveGroup(group)}
-                          >
-                            Duyệt
-                          </Button>
-                        ) : null}
-                        {group.status === 'pending_review' ? (
-                          <Button
-                            disabled={Boolean(approvingKey || deletingKey)}
-                            onClick={() => setEditingGroup(group)}
-                          >
-                            Chỉnh sửa
-                          </Button>
-                        ) : null}
-                        {group.publishedUrls[0] ? (
-                          <Button url={group.publishedUrls[0].url} target="_blank">
-                            Xem bài
-                          </Button>
-                        ) : null}
-                        <Button
-                          tone="critical"
-                          loading={deletingKey === group.key}
-                          onClick={() => void deleteGroup(group)}
-                        >
-                          Xóa
-                        </Button>
-                        <Button
-                          variant="plain"
-                          icon={expanded ? ChevronUpIcon : ChevronDownIcon}
-                          ariaExpanded={expanded}
-                          onClick={() => toggleExpanded(group.key)}
-                        >
-                          {expanded ? 'Thu gọn' : 'Xem thêm'}
-                        </Button>
-                      </ButtonGroup>
-                    </InlineStack>
-
-                    {expanded ? (
-                      <BlockStack gap="300">
-                        {previewText(post) ? (
-                          <Text as="p">{previewText(post)}</Text>
-                        ) : null}
-
-                        <InlineStack gap="200" blockAlign="center">
-                          <Badge>{mediaSummary(post, imageTextCopy.label)}</Badge>
-                          <Badge>{`${group.providers.length} nền tảng`}</Badge>
-                          {group.publishedUrls.map((item) => (
-                            <a
-                              key={`${group.key}-${item.provider}`}
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {PROVIDER_LABEL[item.provider]}
-                            </a>
-                          ))}
-                        </InlineStack>
-
-                        {group.errors.length ? (
-                          <BlockStack gap="100">
-                            {group.errors.map((item, index) => (
-                              <Text
-                                key={`${group.key}-error-${index}`}
-                                as="p"
-                                tone="critical"
-                              >
-                                {PROVIDER_LABEL[item.provider]}: {item.error}
-                              </Text>
-                            ))}
-                          </BlockStack>
-                        ) : null}
-
-                        {post.mediaUrls.length ? (
-                          <InlineStack gap="200">
-                            {post.mediaUrls.slice(0, 8).map((url, index) => (
-                              <a
-                                key={`${group.key}-${url}`}
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                aria-label={`Mở media ${index + 1}`}
-                              >
-                                <Thumbnail
-                                  source={
-                                    post.mediaType === 'video' ? '/icon/youtube.svg' : url
-                                  }
-                                  alt={`Media ${index + 1}`}
-                                  size="small"
-                                />
-                              </a>
-                            ))}
-                            {post.mediaUrls.length > 8 ? (
-                              <Badge>{`+${post.mediaUrls.length - 8} media`}</Badge>
-                            ) : null}
-                          </InlineStack>
-                        ) : null}
-
-                        {post.urlSource ? (
-                          <Text as="p" tone="subdued">
-                            Bài viết nguồn:{' '}
-                            {isSourceUrl(post.urlSource) ? (
-                              <a href={post.urlSource} target="_blank" rel="noreferrer">
-                                {post.urlSource}
-                              </a>
-                            ) : (
-                              post.urlSource
-                            )}
-                          </Text>
-                        ) : null}
-
-                        {post.linkUrl ? (
-                          <Text as="p" tone="subdued">
-                            Link đính kèm:{' '}
-                            {isSourceUrl(post.linkUrl) ? (
-                              <a href={post.linkUrl} target="_blank" rel="noreferrer">
-                                {post.linkUrl}
-                              </a>
-                            ) : (
-                              post.linkUrl
-                            )}
-                          </Text>
-                        ) : null}
-
-                        {post.articleSource ? (
-                          <Text as="p" tone="subdued">
-                            Nguồn bài viết:{' '}
-                            {isSourceUrl(post.articleSource) ? (
-                              <a
-                                href={post.articleSource}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {post.articleSource}
-                              </a>
-                            ) : (
-                              post.articleSource
-                            )}
-                          </Text>
-                        ) : null}
-
-                        {post.affiliateLinks?.length ? (
-                          <BlockStack gap="100">
-                            <Text as="p" tone="subdued">
-                              {`Link affiliate (mỗi link là một comment Facebook): ${post.affiliateLinks.length}`}
-                            </Text>
-                            {post.affiliateLinks.map((link, index) => (
-                              <Text
-                                key={`${group.key}-aff-${index}`}
-                                as="p"
-                                variant="bodySm"
-                              >
-                                {isSourceUrl(link) ? (
-                                  <a href={link} target="_blank" rel="noreferrer">
-                                    {link}
-                                  </a>
-                                ) : (
-                                  link
-                                )}
-                              </Text>
-                            ))}
-                          </BlockStack>
-                        ) : null}
-
-                        {post.originalMediaUrls?.length ? (
-                          <Text as="p" tone="subdued">
-                            Ảnh gốc: {post.originalMediaUrls.length} URL
-                          </Text>
-                        ) : null}
-                      </BlockStack>
-                    ) : null}
-                  </BlockStack>
-                </Card>
-              );
-            })}
-          </BlockStack>
+          <BlockStack gap="200">{groupedPosts.map(renderGroup)}</BlockStack>
         )}
 
         {totalBatches > PAGE_SIZE ? (
-          <Card>
-            <InlineStack align="center" gap="300" blockAlign="center">
-              <Pagination
-                hasPrevious={offset > 0}
-                onPrevious={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                hasNext={offset + PAGE_SIZE < totalBatches}
-                onNext={() => setOffset(offset + PAGE_SIZE)}
-                label={`${offset + 1}–${Math.min(offset + PAGE_SIZE, totalBatches)} / ${totalBatches} lần đăng`}
-              />
-            </InlineStack>
-          </Card>
+          <InlineStack align="center">
+            <Pagination
+              hasPrevious={offset > 0}
+              onPrevious={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              hasNext={offset + PAGE_SIZE < totalBatches}
+              onNext={() => setOffset(offset + PAGE_SIZE)}
+              label={t('pagination', {
+                from: offset + 1,
+                to: Math.min(offset + PAGE_SIZE, totalBatches),
+                total: totalBatches,
+              })}
+            />
+          </InlineStack>
         ) : null}
       </BlockStack>
+
+      {confirmDelete ? (
+        <Modal
+          open
+          onClose={() => setConfirmDelete(null)}
+          title={t('deleteTitle')}
+          primaryAction={{
+            content: t('delete'),
+            destructive: true,
+            loading: deletingKey === confirmDelete.key,
+            onAction: () => void deleteGroup(confirmDelete),
+          }}
+          secondaryActions={[{ content: t('cancel'), onAction: () => setConfirmDelete(null) }]}
+        >
+          <Modal.Section>
+            <BlockStack gap="200">
+              <Text as="p" fontWeight="semibold" breakWord>
+                {confirmDelete.primary.title || t('untitled')}
+              </Text>
+              <Text as="p" tone="subdued">
+                {t('deleteBody', { n: confirmDelete.posts.length })}
+              </Text>
+            </BlockStack>
+          </Modal.Section>
+        </Modal>
+      ) : null}
+
       {editingGroup ? (
         <SocialPostEditModal
           key={editingGroup.key}
@@ -667,7 +825,7 @@ export default function SocialPostsPage() {
             setEditingGroup(null);
             setNotice({
               tone: partial ? 'warning' : 'success',
-              message: message || 'Đã lưu chỉnh sửa và đăng bài thành công.',
+              message: message || t('editSaved'),
             });
             await load();
           }}

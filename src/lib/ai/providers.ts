@@ -9,7 +9,9 @@ import {
   type AiTask,
 } from '../secrets/store';
 import { getCostConfig } from '../store/cost-config';
+import { getIntegrationKey } from '../store/integrations';
 import { extractJson } from './json';
+import { KIE_API_BASE, kieModel, type KieModelId } from './kie-models';
 import { getMonthlyTokens, recordUsage } from './usage';
 
 // Lỗi VƯỢT HẠN MỨC token (gói hoặc tự-đặt). Ném ra để chặn gọi AI; lớp trên hiển thị message.
@@ -29,7 +31,7 @@ export class PlanError extends Error {
 
 // Chốt chặn TRƯỚC khi gọi provider: (1) model gating theo gói, (2) hạn mức bài AI của gói (gộp theo
 // tài khoản chủ), (3) trần token tự-đặt của biz. Không có ngữ cảnh biz (worker/test) → bỏ qua.
-async function assertPlanAndBudget(_provider: AiProviderId): Promise<void> {
+async function assertPlanAndBudget(): Promise<void> {
   // Chỉ giữ trần token do quản trị viên tự đặt; dự án không còn gói cước.
   let budget = 0;
   try {
@@ -98,7 +100,7 @@ async function callProvider(
   const maxTokens = Math.min(input.maxTokens ?? 4096, PROVIDER_MAX[provider] ?? 8192);
 
   // CHỐT GÓI + HẠN MỨC: kiểm TRƯỚC khi gọi API (mọi lời gọi text đều đi qua đây).
-  await assertPlanAndBudget(provider);
+  await assertPlanAndBudget();
 
   if (provider === 'anthropic') {
     const res = await aiFetch('https://api.anthropic.com/v1/messages', {
@@ -312,6 +314,97 @@ export async function completeJson<T>(
     return null;
   }
   return val as T;
+}
+
+// ─────────────────────── kie.ai (GPT / Gemini giá rẻ) ───────────────────────
+// Key lưu ở khóa tích hợp 'kie' (Quản lý kết nối), KHÔNG nằm trong định tuyến task chung — chỉ
+// dùng cho tác vụ chọn model trực tiếp (vd tóm tắt bài nguồn khi chỉnh sửa bài đăng mạng xã hội).
+
+export class KieError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'KieError';
+  }
+}
+
+export async function kieReady(): Promise<boolean> {
+  return Boolean(await getIntegrationKey('kie'));
+}
+
+function kieErrorMessage(status: number, detail: string): string {
+  if (status === 401) return 'API key kie.ai không hợp lệ hoặc đã bị thu hồi (401).';
+  if (status === 402) return 'Tài khoản kie.ai không đủ credit (402). Hãy nạp thêm credit.';
+  if (status === 429) return 'kie.ai đang giới hạn tần suất (429). Thử lại sau ít phút.';
+  if (status === 408) return 'kie.ai phản hồi quá lâu (timeout). Thử lại hoặc đổi model.';
+  return `kie.ai lỗi ${status}${detail ? `: ${detail.slice(0, 200)}` : ''}`;
+}
+
+export async function completeKie(
+  modelId: KieModelId,
+  input: CompleteInput,
+): Promise<{ text: string; model: KieModelId; credits?: number }> {
+  const key = await getIntegrationKey('kie');
+  if (!key) {
+    throw new KieError('Chưa cấu hình API key kie.ai trong Quản lý kết nối.', 400);
+  }
+  await assertPlanAndBudget();
+
+  const model = kieModel(modelId);
+  const res = await aiFetch(`${KIE_API_BASE}${model.path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      stream: false,
+      // Tóm tắt không cần suy luận sâu; token suy luận tính phí như output → để mức thấp nhất.
+      reasoning_effort: 'low',
+      messages: [
+        { role: 'system', content: [{ type: 'text', text: input.system }] },
+        { role: 'user', content: [{ type: 'text', text: input.prompt }] },
+      ],
+    }),
+  });
+  const raw = await res.text();
+  let data: {
+    code?: number;
+    msg?: string;
+    error?: { message?: string };
+    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    credits_consumed?: number;
+  } = {};
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    /* body không phải JSON → xử lý như lỗi bên dưới */
+  }
+  // kie.ai có thể trả lỗi kèm HTTP 200 với body { code, msg } → phải kiểm cả body, không chỉ status.
+  const bodyCode = typeof data.code === 'number' && data.code !== 200 ? data.code : 0;
+  if (!res.ok || bodyCode) {
+    const status = bodyCode || res.status;
+    throw new KieError(
+      kieErrorMessage(status, data.msg || data.error?.message || raw),
+      status,
+    );
+  }
+
+  const content = data.choices?.[0]?.message?.content;
+  const text = Array.isArray(content)
+    ? content.map((part) => part.text ?? '').join('')
+    : (content ?? '');
+  try {
+    await recordUsage(
+      'kie',
+      model.id,
+      data.usage?.prompt_tokens ?? 0,
+      data.usage?.completion_tokens ?? 0,
+    );
+  } catch {
+    /* lỗi ghi usage không ảnh hưởng kết quả AI */
+  }
+  return { text, model: modelId, credits: data.credits_consumed };
 }
 
 // Có ít nhất 1 provider đang bật + có key không? (để UI biết bật/tắt nút AI)

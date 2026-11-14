@@ -103,11 +103,12 @@ export function AppFrame({
     canWith(user.permissions, 'content:write') ? item('plan', t('nav.plan'), ListIcon) : null,
     canWith(user.permissions, 'content:write') ? item('editor', t('nav.editor'), EditIcon) : null,
     canWith(user.permissions, 'content:write') ? item('articles', t('nav.articles'), NoteIcon) : null,
+    canWith(user.permissions, 'content:write') ? item('drive-links', 'Link Drive', LinkIcon) : null,
     canWith(user.permissions, 'content:write') ? item('optimize', t('nav.optimize'), TargetIcon) : null,
     canWith(user.permissions, 'content:write') ? item('backlink', t('nav.backlink'), LinkIcon) : null,
     canWith(user.permissions, 'content:write') ? item('image-settings', t('nav.imageSettings'), ImageIcon) : null,
     canWith(user.permissions, 'content:write') ? item('image-compress', t('nav.imageCompress'), ImageIcon) : null,
-    canWith(user.permissions, 'content:write') ? item('image-library', 'Thư viện ảnh', ImageIcon) : null,
+    canWith(user.permissions, 'content:write') ? item('image-library', t('nav.mediaLibrary'), ImageIcon) : null,
     canWith(user.permissions, 'content:write') ? item('article-settings', t('nav.articleSettings'), SettingsIcon) : null,
   ].filter(Boolean) as ReturnType<typeof item>[];
 

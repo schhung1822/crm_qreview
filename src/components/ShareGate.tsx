@@ -71,12 +71,10 @@ function gateCss(btn: string, badge: string): string {
 
 // action = URL POST của route unlock (khác nhau giữa báo cáo & kịch bản). err/rate: cờ hiển thị lỗi.
 export async function ShareGate({
-  locale,
   action,
   err,
   rate,
 }: {
-  locale: string;
   action: string;
   err?: boolean;
   rate?: boolean;
@@ -84,7 +82,7 @@ export async function ShareGate({
   const b = await getBranding();
   const btn = b.colorShareButton || '#0061ff';
   const badge = b.colorShareBadge || '#0061ff';
-  const g = GATE[pickGateLocale(locale)];
+  const g = GATE[pickGateLocale()];
   return (
     <main className="sg">
       <style dangerouslySetInnerHTML={{ __html: gateCss(btn, badge) }} />

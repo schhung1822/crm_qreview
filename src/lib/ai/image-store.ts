@@ -9,7 +9,7 @@ import { saveGeneratedImageBlob } from '../store/generated-images';
 import { registerImage } from '../store/image-library';
 
 // Slug ngắn, không dấu, để đặt TÊN FILE ảnh theo chủ đề bài (tốt cho SEO ảnh).
-function slugifyName(input: string): string {
+export function slugifyName(input: string): string {
   return (input || '')
     .toLowerCase()
     .normalize('NFD')

@@ -5,21 +5,21 @@ Tài liệu kiến trúc chi tiết. Đọc cùng [CLAUDE.md](../CLAUDE.md).
 ## Tổng quan
 
 Next.js full-stack app. UI Polaris (kiểu Shopify, font Inter). Logic nghiệp vụ tách
-thành các module trong `src/lib`. Tác vụ nặng/ghi CMS chạy qua worker BullMQ.
+thành các module trong `src/lib`. Lịch đăng được worker polling gọi qua API nội bộ.
 
 ```
 Browser (Polaris UI)
-      │  TanStack Query
+      │  Server Components / fetch
       ▼
-Next.js API routes (src/app/api)  ──►  PostgreSQL (Prisma)
-      │                                      ▲
-      ├──► src/lib/ai      (Claude)          │
-      ├──► src/lib/keywords (DataForSEO)     │
+Next.js Route Handlers (src/app/api)
+      ├──► Prisma ──► MySQL CRM
+      ├──► mysql2 ──► MySQL website Qreview
+      ├──► src/lib/ai (nhiều provider HTTP)
+      ├──► src/lib/keywords (DataForSEO)
       ├──► src/lib/seo / src/lib/geo (scoring)
-      └──► src/lib/cms (WordPress / Wix) ◄── BullMQ worker (src/jobs)  ──► Redis
-                                                     │
-                                                     ▼
-                                          WordPress REST / Wix REST API
+      └──► src/lib/cms (WordPress / Wix)
+                    ▲
+                    └── scripts/worker.mjs polling /api/jobs/run
 ```
 
 ## Luồng dữ liệu chính
@@ -42,15 +42,15 @@ Next.js API routes (src/app/api)  ──►  PostgreSQL (Prisma)
 
 ## Module chính
 
-- **`src/lib/ai`** — wrapper `@anthropic-ai/sdk`. Mọi call ép output theo Zod schema.
-  Prompt versioned trong `prompts/`. Chọn model theo tác vụ (Opus viết, Haiku phân loại).
+- **`src/lib/ai`** — adapter HTTP cho nhiều provider. Output có cấu trúc được parse/validate;
+  prompt và task routing tách khỏi route/UI.
 - **`src/lib/keywords`** — interface `KeywordProvider`; impl mặc định DataForSEO. Dễ
   thay provider khác (Ahrefs, SEMrush) mà không đụng tầng trên.
 - **`src/lib/seo` / `src/lib/geo`** — hàm `score(article): { score, breakdown[] }`
   thuần (testable), theo [SEO-GEO-CHECKLIST.md](SEO-GEO-CHECKLIST.md).
 - **`src/lib/cms`** — interface `CmsAdapter` + impl `wordpress.ts`, `wix.ts`. Mọi ghi
   qua `PublishJob`.
-- **`src/jobs`** — worker BullMQ: publish/update, batch generation, re-score định kỳ.
+- **`scripts/worker.mjs`** — tiến trình polling gọi endpoint chạy các job đăng đến hạn.
 
 ## Đa ngôn ngữ (i18n)
 
@@ -83,11 +83,9 @@ Article(ja) ─┘
 - Secret chỉ từ env. Không log token.
 - Mọi ghi lên site cần xác nhận của user (preview/diff).
 
-## Lựa chọn cần chốt với user trước khi build
+## Ràng buộc triển khai hiện tại
 
-- Auth người dùng (NextAuth? multi-tenant?).
-- Provider keyword cuối cùng (DataForSEO vs Ahrefs vs SEMrush — phụ thuộc ngân sách).
-- Hosting (Vercel + Postgres + Redis managed?).
-- Phạm vi Wix (Blog API quyền hạn tới đâu với loại site của user).
-- Danh sách ngôn ngữ cần hỗ trợ ngay (UI + nội dung) và cấu trúc URL đa ngôn ngữ
-  (subdir `/en/` vs subdomain `en.` vs site riêng) — ảnh hưởng map `Connection`.
+- Hostinger chạy Node.js 22 và cài production dependencies trước khi build.
+- CRM dùng Prisma/MySQL; website Qreview dùng database MySQL riêng qua `mysql2`.
+- UI hiện chỉ hỗ trợ tiếng Việt (`vi`).
+- Tích hợp CMS/AI được bật theo credential và task routing đã cấu hình.

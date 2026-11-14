@@ -2,10 +2,18 @@
 
 import { Banner, FormLayout, Modal, Select, TextField } from '@shopify/polaris';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CONNECTION_PROVIDERS, type ConnectionProvider } from '@/lib/connection-providers';
 
 export type { ConnectionProvider };
+
+// Nguồn token do hệ thống ngoài làm mới (bảng ApiToken) — xem src/lib/store/external-tokens.ts.
+interface ExternalTokenOption {
+  name: string;
+  preview: string;
+  createdAt: string;
+}
+const MANUAL_TOKEN = '__manual__';
 
 interface FieldDef {
   key: string;
@@ -133,7 +141,7 @@ export const PROVIDER_CFG: Record<
       { key: 'threadsUserId', label: 'Threads User ID', optional: true },
       { key: 'accessToken', label: 'Threads Access Token', password: true },
     ],
-    guide: 'Tạo ứng dụng Threads API và cấp threads_basic, threads_content_publish. Có thể để trống User ID để API sử dụng tài khoản me.',
+    guide: 'Tạo ứng dụng Threads API và cấp threads_basic, threads_content_publish. Nên để trống User ID: hệ thống tự lấy ID từ token. Không nhập App ID, Facebook ID hay Instagram ID vào ô này.',
   },
   youtube: {
     name: 'YouTube',
@@ -181,8 +189,47 @@ export function AddConnectionModal({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [extTokens, setExtTokens] = useState<ExternalTokenOption[] | null>(null);
+  const [extTokenError, setExtTokenError] = useState(false);
 
   const cfg = PROVIDER_CFG[provider];
+  const usesExternalToken = provider === 'tiktok' && Boolean(creds.apiTokenName);
+
+  // TikTok: access token chỉ sống 24 giờ → ưu tiên chọn token tự làm mới trong bảng ApiToken.
+  useEffect(() => {
+    if (provider !== 'tiktok' || extTokens !== null) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/connections/external-tokens');
+        const json = (await res.json().catch(() => ({}))) as { tokens?: ExternalTokenOption[] };
+        if (cancelled) return;
+        const tokens = json.tokens ?? [];
+        setExtTokens(tokens);
+        setExtTokenError(!res.ok);
+        const preferred = tokens.find((tok) => tok.name.toLowerCase() === 'tiktok');
+        if (preferred) setCreds((s) => (s.accessToken || s.apiTokenName ? s : { ...s, apiTokenName: preferred.name }));
+      } catch {
+        if (!cancelled) {
+          setExtTokens([]);
+          setExtTokenError(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [provider, extTokens]);
+
+  function selectTokenSource(value: string) {
+    setCreds((s) => {
+      const next = { ...s };
+      delete next.apiTokenName;
+      delete next.accessToken;
+      if (value !== MANUAL_TOKEN) next.apiTokenName = value;
+      return next;
+    });
+  }
 
   const payload = useMemo(
     () => ({
@@ -198,7 +245,9 @@ export function AddConnectionModal({
 
   const canSubmit =
     baseUrl.trim().length > 0 &&
-    cfg.fields.filter((f) => !f.optional).every((f) => (creds[f.key] ?? '').trim().length > 0);
+    cfg.fields
+      .filter((f) => !f.optional && !(usesExternalToken && f.key === 'accessToken'))
+      .every((f) => (creds[f.key] ?? '').trim().length > 0);
 
   async function test() {
     setTesting(true);
@@ -280,7 +329,30 @@ export function AddConnectionModal({
             />
           ) : null}
 
-          {cfg.fields.map((f) =>
+          {provider === 'tiktok' ? (
+            <Select
+              label={tc('tiktokTokenSource')}
+              helpText={
+                extTokenError
+                  ? tc('tiktokTokenLoadError')
+                  : extTokens && extTokens.length === 0
+                    ? tc('tiktokTokenNone')
+                    : tc('tiktokTokenHelp')
+              }
+              disabled={extTokens === null}
+              options={[
+                ...(extTokens ?? []).map((tok) => ({
+                  label: tc('tiktokTokenOption', { name: tok.name, preview: tok.preview }),
+                  value: tok.name,
+                })),
+                { label: tc('tiktokTokenManual'), value: MANUAL_TOKEN },
+              ]}
+              value={creds.apiTokenName || MANUAL_TOKEN}
+              onChange={selectTokenSource}
+            />
+          ) : null}
+
+          {cfg.fields.filter((f) => !(usesExternalToken && f.key === 'accessToken')).map((f) =>
             f.options ? (
               <Select
                 key={f.key}

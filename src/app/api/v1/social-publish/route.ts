@@ -10,8 +10,13 @@ import {
   SOCIAL_IMAGE_TEXT_MODE,
   validateSocialImageTextInput,
 } from '@/lib/social-publishing/image-overlay';
+import { DEFAULT_SOCIAL_POST_TYPE, parseSocialPostType } from '@/lib/social-publishing/post-type';
 import { listConnections } from '@/lib/store/connections';
-import { addSocialPosts, genSocialPostBatchId } from '@/lib/store/social-posts';
+import {
+  addSocialPosts,
+  findDuplicateSocialPost,
+  genSocialPostBatchId,
+} from '@/lib/store/social-posts';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +35,14 @@ const Schema = z.object({
   articleSource: z.string().max(300).optional(),
   // Link bài viết nguồn tham khảo (tùy chọn). Chỉ lưu để tra cứu nội bộ.
   urlSource: z.string().max(4000).optional(),
+  // Chuyên mục tin: 1 = công nghệ, 2 = kinh tế, chính trị. Nhận số hoặc chuỗi "1"/"2".
+  // Bỏ trống = 1 (giữ tương thích với các tích hợp cũ chưa gửi trường này).
+  type: z
+    .union([z.number(), z.string()])
+    .optional()
+    .refine((value) => value === undefined || parseSocialPostType(value) !== undefined, {
+      message: 'type chi nhan 1 (cong nghe) hoac 2 (kinh te, chinh tri)',
+    }),
   privacy: z
     .enum([
       'PUBLIC_TO_EVERYONE',
@@ -288,6 +301,32 @@ export async function POST(req: Request) {
     );
   }
 
+  const articleSource = parsed.data.articleSource?.trim() || undefined;
+  const type = parseSocialPostType(parsed.data.type) ?? DEFAULT_SOCIAL_POST_TYPE;
+  // Không nhận tin trùng: cùng ngày + cùng nguồn + cùng tiêu đề với một bài đã có.
+  const duplicate = await runWithBiz({ userId: a.token.createdBy, bizId: 'global' }, () =>
+    findDuplicateSocialPost({ title: parsed.data.title, articleSource }),
+  );
+  if (duplicate) {
+    return json(
+      {
+        error: 'Tin da ton tai: trung ngay, nguon va tieu de voi mot bai da co.',
+        code: 'duplicate',
+        duplicate: {
+          id: duplicate.id,
+          batchId: duplicate.batchId,
+          title: duplicate.title,
+          articleSource: duplicate.articleSource,
+          type: duplicate.type,
+          status: duplicate.status,
+          createdAt: duplicate.createdAt,
+        },
+      },
+      409,
+      d.origin,
+    );
+  }
+
   const batchId = genSocialPostBatchId();
   const posts = await runWithBiz({ userId: a.token.createdBy, bizId: 'global' }, () =>
     addSocialPosts(
@@ -304,8 +343,9 @@ export async function POST(req: Request) {
         imageProcessing:
           parsed.data.mediaType === 'image' ? parsed.data.imageProcessing : undefined,
         linkUrl: parsed.data.linkUrl,
-        articleSource: parsed.data.articleSource?.trim() || undefined,
+        articleSource,
         urlSource: urlSource,
+        type,
         status: 'pending_review',
         createdBy: a.token.createdBy,
         source: 'external_api',
@@ -319,6 +359,7 @@ export async function POST(req: Request) {
       message:
         'Da tao bai cho duyet. Nguoi dung can vao app de chinh sua/duyet truoc khi dang.',
       batchId,
+      type,
       reviewUrl: `/social-publish?review=${encodeURIComponent(posts[0]?.id ?? '')}`,
       posts: posts.map((post) => ({
         id: post.id,

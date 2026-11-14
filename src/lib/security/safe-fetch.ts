@@ -142,7 +142,8 @@ export async function safeFetch(
   init: SafeFetchInit = {},
   _redirect = 0,
 ): Promise<Response> {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, headers, redirect: _ignored, signal, ...rest } = init;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, headers, signal, ...rest } = init;
+  delete rest.redirect;
 
   let url: URL;
   try {

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth/current';
 import { runWithBiz } from '@/lib/biz/context';
-import { clientIp, rateLimit } from '@/lib/security/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { validateApifyToken } from '@/lib/social/apify';
 import {
   addApifyKey,

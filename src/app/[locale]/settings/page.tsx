@@ -77,8 +77,9 @@ interface ApiToken {
 type Cat = 'cms' | 'social' | 'ai' | 'other';
 const AI_PROVIDERS: ProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek', 'moonshot', 'qwen', 'minimax'];
 const CATS: Array<Cat | 'all'> = ['all', 'cms', 'social', 'ai', 'other'];
-// Nhóm cho từng integration: Perplexity là engine AI (đo Lượt AI trích dẫn) → nhóm AI; còn lại → Khác.
-const intCat = (id: string): Cat => (id === 'perplexity' ? 'ai' : 'other');
+// Nhóm cho từng integration: Perplexity (đo Lượt AI trích dẫn) và kie.ai (GPT/Gemini giá rẻ) là AI
+// → nhóm AI; còn lại → Khác.
+const intCat = (id: string): Cat => (id === 'perplexity' || id === 'kie' ? 'ai' : 'other');
 
 type AddTarget =
   | { kind: 'cms'; provider?: ConnectionProvider }

@@ -1,4 +1,4 @@
-// Dấu hiệu ngôn ngữ cho chấm điểm SEO/GEO - hỗ trợ 10 ngôn ngữ app dùng.
+// Dấu hiệu ngôn ngữ cho chấm điểm SEO/GEO của nội dung xuất bản.
 // Trước đây các regex chỉ VI/EN → bài ngôn ngữ khác bị chấm sai. Module này gom
 // pattern theo locale (luôn kèm English vì nội dung kỹ thuật hay lẫn tiếng Anh).
 

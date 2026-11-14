@@ -87,8 +87,6 @@ export async function POST(req: Request) {
     html: p.contentHtml ?? '',
   }));
 
-  const bySlug = new Map(list.map((p) => [p.slug, p]));
-
   // Cạnh liên kết: A → B nếu trong bài A có href trỏ tới slug/url của B.
   // BỎ query string (?utm_source=...) và trailing slash trước khi so → bắt đúng cả
   // link vừa chèn có kèm utm.

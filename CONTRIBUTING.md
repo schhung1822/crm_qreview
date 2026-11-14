@@ -28,27 +28,25 @@ npm run worker
 
 ## Quality gates (must pass before a PR)
 
-Run all four — CI runs them on every push/PR:
+Run these checks before opening a PR:
 
 ```bash
 npm run typecheck     # tsc --noEmit (strict; no `any` without justification)
-npm run lint          # ESLint + Prettier
-npm run check:i18n    # 10 locale message files must be in sync
+npm run lint          # ESLint
 npm test              # Vitest unit tests
+npm run build         # Next.js production build
 ```
 
 A change is not "done" until all four are green.
 
 ## Internationalization rule (strict)
 
-The UI ships in **10 languages**: `vi en zh ja ko fr de id hi th`.
+The UI currently ships in Vietnamese (`vi`).
 
 - **Never hardcode UI strings.** All user‑facing text goes through `t('key')`; the
   strings live in `src/messages/{locale}.json`.
-- **Adding/changing/removing a key means doing it in all 10 files**, with the same key
-  set, structure, and ICU placeholders (`{n}`, `{date}`, …). `vi` and `en` are the
-  hand‑written sources; the other 8 are translated to match.
-- `npm run check:i18n` enforces this and must pass.
+- Keep UI strings in `src/messages/vi.json` and preserve ICU placeholders such as
+  `{n}` and `{date}`.
 
 ## Code conventions
 
@@ -72,14 +70,14 @@ The UI ships in **10 languages**: `vi en zh ja ko fr de id hi th`.
 | `src/lib/cms/` | WordPress / Wix / Shopify adapters (one interface) |
 | `src/lib/publish/` | Publish core + scheduled‑job runner |
 | `src/lib/store/` · `data/` | File‑based storage (`.data/`) + repo abstraction |
-| `src/messages/` | i18n message files (10 locales) |
+| `src/messages/` | Vietnamese UI messages |
 | `tests/` | Vitest unit tests |
 
 ## Pull requests
 
 - Keep PRs focused; describe the change and how you tested it.
 - Add/adjust tests for scoring, parsers, and CMS adapters (mock HTTP).
-- If your change touches UI strings, update all 10 locales in the same PR.
+- If your change touches UI strings, update `src/messages/vi.json` in the same PR.
 - Never commit secrets, `.env.local`, or anything under `.data/`.
 
 ## Security
