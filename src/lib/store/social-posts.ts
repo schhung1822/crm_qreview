@@ -2,6 +2,7 @@
 // .data/social-posts.json với driver file) thay vì nhét cả danh sách vào một blob JSON.
 // KHÔNG còn trần MAX_ROWS — trước đây bài cũ nhất bị cắt âm thầm khi vượt 1000 bản ghi.
 import { randomBytes } from 'node:crypto';
+import { brandOf, DEFAULT_BRAND, type Brand } from '../brands';
 import type { SocialProvider } from '../connection-providers';
 import { getRepos } from '../data/repos';
 import { NO_SOURCE_KEY, type SocialPostFilter, type SocialPostSource } from '../data/repos/types';
@@ -40,6 +41,8 @@ export interface SocialPostRecord {
   urlSource?: string;
   // Chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị.
   type: SocialPostType;
+  // Thương hiệu sở hữu bài (xem lib/brands.ts).
+  brand: Brand;
   // Mỗi link affiliate sẽ thành MỘT comment riêng dưới bài Facebook đã đăng.
   affiliateLinks?: string[];
   providerPostId?: string;
@@ -52,7 +55,9 @@ export interface SocialPostRecord {
 }
 
 export interface SocialPostInput
-  extends Omit<SocialPostRecord, 'id' | 'batchId' | 'createdAt' | 'mediaUrls' | 'type'> {
+  extends Omit<SocialPostRecord, 'id' | 'batchId' | 'createdAt' | 'mediaUrls' | 'type' | 'brand'> {
+  // Bỏ trống = Qreview.
+  brand?: Brand;
   batchId?: string;
   mediaUrls?: string[];
   // Bỏ trống = DEFAULT_SOCIAL_POST_TYPE (tin công nghệ).
@@ -82,9 +87,10 @@ export async function listSocialPostPage(
 // Danh sách nguồn + số lượng, dùng dựng bộ lọc nguồn ở giao diện. type = chỉ trong một chuyên mục.
 export async function listSocialPostSources(
   type?: SocialPostType,
+  brand?: Brand,
 ): Promise<{ sources: SocialPostSource[]; missing: number }> {
   const repos = await getRepos();
-  const { rows, missing } = await repos.socialPosts.sources(type);
+  const { rows, missing } = await repos.socialPosts.sources(type, brand);
   return {
     sources: rows.sort((a, b) => a.label.localeCompare(b.label, 'vi')),
     missing,
@@ -119,6 +125,7 @@ export async function addSocialPosts(inputs: SocialPostInput[]): Promise<SocialP
     batchId: input.batchId || fallbackBatchId,
     mediaUrls: input.mediaUrls ?? [],
     type: input.type ?? DEFAULT_SOCIAL_POST_TYPE,
+    brand: input.brand ?? DEFAULT_BRAND,
     createdAt: now,
   }));
   await repos.socialPosts.insertMany(records);
@@ -146,6 +153,8 @@ export async function findDuplicateSocialPost(input: {
   title?: string;
   articleSource?: string;
   at?: Date;
+  // Chỉ so trong cùng một thương hiệu. Bỏ trống = Qreview.
+  brand?: Brand;
 }): Promise<SocialPostRecord | null> {
   const title = normalizeTitle(input.title);
   if (!title) return null;
@@ -157,6 +166,7 @@ export async function findDuplicateSocialPost(input: {
     rows.find(
       (row) =>
         new Date(row.createdAt) < end &&
+        brandOf(row.brand) === (input.brand ?? DEFAULT_BRAND) &&
         sourceKey(row.articleSource) === key &&
         normalizeTitle(row.title) === title,
     ) ?? null

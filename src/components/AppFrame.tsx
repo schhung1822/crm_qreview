@@ -9,6 +9,8 @@ import type { Branding } from '@/lib/store/branding';
 import {
   BarsIcon,
   CalendarIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   EditIcon,
   ExitIcon,
   HelpIcon,
@@ -45,6 +47,9 @@ interface FrameUser {
   isSuperadmin?: boolean;
 }
 
+// Nhóm menu đang đóng gọn, nhớ theo trình duyệt.
+const COLLAPSED_NAV_KEY = 'nav-collapsed-sections';
+
 const USER_AVATAR =
   'data:image/svg+xml,' +
   encodeURIComponent(
@@ -69,6 +74,7 @@ export function AppFrame({
   const router = useRouter();
   const [mobileNav, setMobileNav] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
 
   useEffect(() => {
     setMobileNav(false);
@@ -124,6 +130,25 @@ export function AppFrame({
     canWith(user.permissions, 'content:publish') ? item('social-posts', 'Bài đăng mạng xã hội', ListIcon) : null,
   ].filter(Boolean) as ReturnType<typeof item>[];
 
+  // Khu riêng của thương hiệu Forever: kênh đăng và bài đăng tách khỏi Qreview.
+  const foreverItems = [
+    canWith(user.permissions, 'connections:manage')
+      ? item('forever/connections', t('nav.foreverConnections'), LinkIcon)
+      : null,
+    canWith(user.permissions, 'content:publish')
+      ? item('forever/social-publish', t('nav.foreverPublish'), MegaphoneIcon)
+      : null,
+    canWith(user.permissions, 'content:publish')
+      ? item('forever/social-posts', t('nav.foreverPosts'), ListIcon)
+      : null,
+    canWith(user.permissions, 'content:write')
+      ? item('forever/themes', t('nav.foreverThemes'), ThemeIcon)
+      : null,
+    canWith(user.permissions, 'content:write')
+      ? item('forever/customers', t('nav.foreverCustomers'), PersonIcon)
+      : null,
+  ].filter(Boolean) as ReturnType<typeof item>[];
+
   const analyticsItems = [
     item('reports', t('nav.reports'), BarsIcon),
     canWith(user.permissions, 'content:write') ? item('audit', t('nav.audit'), MagicIcon) : null,
@@ -157,21 +182,72 @@ export function AppFrame({
     item('account', t('nav.account'), PersonIcon),
   ].filter(Boolean) as ReturnType<typeof item>[];
 
+  const sections = [
+    { key: 'content', title: t('nav.sectionContent'), items: contentItems },
+    { key: 'tasks', title: t('nav.sectionTasks'), items: taskItems },
+    { key: 'publish', title: t('nav.sectionPublish'), items: publishItems },
+    { key: 'forever', title: t('nav.sectionForever'), items: foreverItems },
+    { key: 'analytics', title: t('nav.sectionAnalytics'), items: analyticsItems },
+    { key: 'qreview', title: t('nav.sectionQreview'), items: qreviewItems },
+    { key: 'system', title: t('nav.sectionSystem'), items: systemItems },
+    { key: 'guide', title: t('nav.sectionGuide'), items: [item('guide', t('nav.guide'), HelpIcon)] },
+    {
+      key: 'admin',
+      title: t('nav.sectionAdmin'),
+      items: user.isSuperadmin ? [item('admin', t('nav.admin'), SettingsIcon)] : [],
+    },
+  ].filter((section) => section.items.length > 0);
+
+  const activeSectionKey = sections.find((section) => section.items.some((entry) => entry.selected))?.key;
+
+  // Đọc sau khi mount để HTML server và client khớp nhau. Effect này phải đứng
+  // trước effect tự mở nhóm bên dưới.
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(COLLAPSED_NAV_KEY) ?? '[]');
+      if (Array.isArray(saved)) setCollapsed(saved.filter((key): key is string => typeof key === 'string'));
+    } catch {
+      // localStorage bị chặn hoặc dữ liệu hỏng: giữ mặc định mở tất cả.
+    }
+  }, []);
+
+  // Chuyển trang thì mở nhóm chứa trang đó; người dùng vẫn tự đóng lại được.
+  useEffect(() => {
+    if (activeSectionKey) setCollapsed((keys) => keys.filter((key) => key !== activeSectionKey));
+  }, [pathname, activeSectionKey]);
+
+  const toggleSection = (sectionKey: string) => {
+    const next = collapsed.includes(sectionKey)
+      ? collapsed.filter((key) => key !== sectionKey)
+      : [...collapsed, sectionKey];
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(COLLAPSED_NAV_KEY, JSON.stringify(next));
+    } catch {
+      // Không lưu được thì trạng thái chỉ giữ tới khi tải lại trang.
+    }
+  };
+
   const navigation = (
     <Navigation location={pathname}>
       <Navigation.Section items={[item('dashboard', t('nav.dashboard'), HomeIcon)]} />
-      {contentItems.length ? <Navigation.Section title={t('nav.sectionContent')} items={contentItems} /> : null}
-      {taskItems.length ? <Navigation.Section title={t('nav.sectionTasks')} items={taskItems} /> : null}
-      {publishItems.length ? <Navigation.Section title={t('nav.sectionPublish')} items={publishItems} /> : null}
-      <Navigation.Section title={t('nav.sectionAnalytics')} items={analyticsItems} />
-      {qreviewItems.length ? (
-        <Navigation.Section title={t('nav.sectionQreview')} items={qreviewItems} />
-      ) : null}
-      {systemItems.length ? <Navigation.Section title={t('nav.sectionSystem')} items={systemItems} /> : null}
-      <Navigation.Section title={t('nav.sectionGuide')} items={[item('guide', t('nav.guide'), HelpIcon)]} />
-      {user.isSuperadmin ? (
-        <Navigation.Section title={t('nav.sectionAdmin')} items={[item('admin', t('nav.admin'), SettingsIcon)]} />
-      ) : null}
+      {sections.map((section) => {
+        const open = !collapsed.includes(section.key);
+        return (
+          <Navigation.Section
+            key={section.key}
+            title={section.title}
+            items={open ? section.items : []}
+            action={{
+              icon: open ? ChevronDownIcon : ChevronRightIcon,
+              accessibilityLabel: t(open ? 'nav.collapseSection' : 'nav.expandSection', {
+                name: section.title,
+              }),
+              onClick: () => toggleSection(section.key),
+            }}
+          />
+        );
+      })}
       <div className="nav-bottom">
         <div className="nav-credit"><a href={branding.sourceUrl} target="_blank" rel="noopener noreferrer">{branding.sourceText}</a></div>
       </div>

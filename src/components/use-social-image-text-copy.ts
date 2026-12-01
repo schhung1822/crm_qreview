@@ -37,9 +37,9 @@ const VI_FALLBACK: SocialImageTextCopy = {
     'Tối đa {max} ký tự và 4 dòng. Hệ thống tự ngắt dòng, căn giữa và điều chỉnh cỡ chữ.',
   overlayRequired: 'Nhập nội dung cần chèn lên ảnh.',
   logoLabel: 'URL logo (không bắt buộc)',
-  logoPlaceholder: 'Để trống để dùng logo Qreview',
+  logoPlaceholder: 'Để trống để dùng logo {brand}',
   logoHelp:
-    'Dán URL logo nếu muốn thay logo Qreview. Logo nằm ở góc trên bên phải và rộng tối đa 12% ảnh.',
+    'Dán URL logo nếu muốn thay logo {brand}. Logo nằm ở góc trên bên phải và rộng tối đa 12% ảnh.',
   layoutHelp:
     'Ảnh gốc được giữ trọn vẹn và không bị cắt. Bên dưới ảnh có thêm dải đen cao bằng 30% chiều cao ảnh gốc; lớp chuyển mờ chỉ phủ nhẹ mép dưới để nối liền. Chữ màu cam {color} tự co vừa vùng hiển thị.',
   previewTitle: 'Xem trước ảnh',

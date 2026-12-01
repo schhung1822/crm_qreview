@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guard } from '@/lib/auth/current';
+import { brandOf, DEFAULT_BRAND } from '@/lib/brands';
 import { listArticles } from '@/lib/store/articles';
 import { listKeywordSets } from '@/lib/store/keywordsets';
 import { listPlans } from '@/lib/store/plans';
@@ -67,7 +68,10 @@ export async function GET(req: Request) {
   const keywordSets = await listKeywordSets();
   const plans = await listPlans();
   // Chỉ kéo bài trong khoảng thống kê thay vì toàn bộ lịch sử.
-  const socialPosts = await listSocialPostsSince(new Date(cutoff).toISOString());
+  // Trang Báo cáo là của Qreview (liên kết tới lịch sử bài đăng Qreview) nên bỏ bài thương hiệu khác.
+  const socialPosts = (await listSocialPostsSince(new Date(cutoff).toISOString())).filter(
+    (post) => brandOf(post.brand) === DEFAULT_BRAND,
+  );
   // Một lần đăng nhiều kênh = một bài; batchId là mốc gom nhóm chuẩn.
   const socialUniquePosts = new Set(socialPosts.map((post) => post.batchId)).size;
   const socialSuccess = socialPosts.filter((post) => post.status === 'published').length;

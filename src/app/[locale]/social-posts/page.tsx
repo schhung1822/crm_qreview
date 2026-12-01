@@ -23,6 +23,7 @@ import {
 } from '@shopify/polaris';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useBrand } from '@/components/BrandProvider';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialPostEditModal } from '@/components/SocialPostEditModal';
 import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
@@ -37,7 +38,8 @@ import {
   RefreshIcon,
   SearchIcon,
 } from '@/components/icons';
-import { SOCIAL_PROVIDERS, type SocialProvider } from '@/lib/connection-providers';
+import { BRAND_CONFIG, DEFAULT_BRAND } from '@/lib/brands';
+import type { SocialProvider } from '@/lib/connection-providers';
 import { SOCIAL_IMAGE_TEXT_MODE } from '@/lib/social-publishing/image-overlay';
 import {
   DEFAULT_SOCIAL_POST_TYPE,
@@ -153,6 +155,9 @@ function SafeLink({ value }: { value: string }) {
 
 export default function SocialPostsPage() {
   const t = useTranslations('socialPosts');
+  const tBrand = useTranslations('brandPages');
+  const brand = useBrand();
+  const brandConfig = BRAND_CONFIG[brand];
   const imageTextCopy = useSocialImageTextCopy();
   // Tab chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị (cột type của SocialPost).
   const [postType, setPostType] = useState<SocialPostType>(DEFAULT_SOCIAL_POST_TYPE);
@@ -197,6 +202,7 @@ export default function SocialPostsPage() {
   const load = useCallback(async () => {
     setError('');
     const params = new URLSearchParams({
+      brand,
       type: String(postType),
       limit: String(PAGE_SIZE),
       offset: String(offset),
@@ -216,7 +222,7 @@ export default function SocialPostsPage() {
     setTotalBatches(data.totalBatches ?? 0);
     setSourceRows(data.sources ?? []);
     setMissingSource(data.missingSource ?? 0);
-  }, [debouncedQuery, offset, postType, provider, source, status, t]);
+  }, [brand, debouncedQuery, offset, postType, provider, source, status, t]);
 
   useEffect(() => {
     void load();
@@ -650,9 +656,13 @@ export default function SocialPostsPage() {
 
   return (
     <Page
-      title={t('title')}
+      title={
+        brand === DEFAULT_BRAND
+          ? t('title')
+          : tBrand('pageTitle', { title: t('title'), brand: brandConfig.name })
+      }
       subtitle={t('subtitle')}
-      primaryAction={{ content: t('newPost'), url: '/social-publish' }}
+      primaryAction={{ content: t('newPost'), url: brandConfig.publishPath }}
     >
       <BlockStack gap="300">
         {error ? <Banner tone="critical">{error}</Banner> : null}
@@ -725,7 +735,7 @@ export default function SocialPostsPage() {
                   onChange={(value) => setProvider(value as ProviderFilter)}
                   options={[
                     { label: t('allProviders'), value: 'all' },
-                    ...SOCIAL_PROVIDERS.map((item) => ({
+                    ...brandConfig.socialProviders.map((item) => ({
                       label: PROVIDER_LABEL[item],
                       value: item,
                     })),
@@ -763,7 +773,7 @@ export default function SocialPostsPage() {
           <Card>
             <EmptyState
               heading={t('emptyHeading')}
-              action={{ content: t('newPost'), url: '/social-publish' }}
+              action={{ content: t('newPost'), url: brandConfig.publishPath }}
               image="/images/logo_duongban.webp"
             >
               <p>{t('emptyBody')}</p>

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import { saveGeneratedImage } from '../ai/image-store';
-import { isLocalRequest, requestBaseUrl } from '../base-url';
+import { publicMediaBaseUrl } from './public-media';
 import { safeFetchBuffer } from '../security/safe-fetch';
 import {
   SOCIAL_IMAGE_TEXT_COLOR,
@@ -20,6 +20,7 @@ import {
   socialImageTextLines,
   type SocialImageProcessingMode,
 } from './image-overlay';
+import { BRAND_CONFIG, DEFAULT_BRAND } from '../brands';
 
 // Kích thước "thiết kế" (design units) — mọi thông số bố cục (khung, logo, inset) tính theo khung
 // 1080 này. Ảnh THẬT được render ở bội số của khung (renderScale) tuỳ độ phân giải ảnh gốc, để
@@ -49,6 +50,8 @@ export interface SocialImageProcessingOptions {
   cropSquare?: boolean;
   showLogo?: boolean;
   logoUrl?: string;
+  // Do server đặt theo thương hiệu (không nhận từ client). Bỏ trống = logo Qreview.
+  defaultLogoUrl?: string;
 }
 
 function clampNumber(
@@ -100,13 +103,22 @@ async function logoOverlay(
   renderScale: number,
   logoUrl?: string,
   layout: LogoOverlayLayout = {},
+  defaultLogoUrl: string = BRAND_CONFIG[DEFAULT_BRAND].defaultLogoUrl,
 ): Promise<OverlayOptions | null> {
-  const defaultLogoUrl = '/images/qreview_toke.webp';
   const requestedLogoUrl = logoUrl?.trim() || defaultLogoUrl;
   const logo =
     (await readAsset(requestedLogoUrl)) ??
     (requestedLogoUrl === defaultLogoUrl ? null : await readAsset(defaultLogoUrl));
-  if (!logo) return null;
+  if (!logo) {
+    // Thương hiệu khác thiếu file logo thì phải báo lỗi: không được đăng ảnh thiếu logo
+    // trong im lặng, và tuyệt đối không mượn logo Qreview.
+    if (defaultLogoUrl !== BRAND_CONFIG[DEFAULT_BRAND].defaultLogoUrl) {
+      throw new Error(
+        `Không tải được logo. Hãy đặt file logo tại public${defaultLogoUrl} hoặc tắt tùy chọn chèn logo.`,
+      );
+    }
+    return null;
+  }
 
   const placement = layout.placement ?? 'bottom-right';
   const inset = Math.max(
@@ -446,7 +458,7 @@ async function processSocialTextOverlayImage(
     layout.photoTop,
   );
 
-  // Loại nội dung này luôn có logo. Logo riêng hỏng sẽ tự rơi về logo Qreview mặc định.
+  // Loại nội dung này luôn có logo. Logo riêng hỏng sẽ tự rơi về logo mặc định của thương hiệu.
   const photoLogo = await logoOverlay(
     0,
     photo.info.width,
@@ -459,6 +471,7 @@ async function processSocialTextOverlayImage(
       maxHeightRatio: SOCIAL_IMAGE_TEXT_LOGO_MAX_HEIGHT_RATIO,
       insetRatio: 0.022,
     },
+    opts.defaultLogoUrl,
   );
   if (!photoLogo) throw new Error('Không thể tải logo để chèn lên ảnh.');
   const logo: OverlayOptions = {
@@ -501,23 +514,7 @@ export async function processSocialImageUrl(
   hint?: string,
   opts: SocialImageProcessingOptions = {},
 ): Promise<string> {
-  const baseUrl = requestBaseUrl(req).replace(/\/+$/, '');
-  const publicBase = new URL(baseUrl);
-  if (
-    publicBase.protocol !== 'https:' ||
-    ['localhost', '127.0.0.1', '0.0.0.0'].includes(publicBase.hostname)
-  ) {
-    throw new Error(
-      'Để đăng ảnh đã xử lý, APP_URL phải là URL HTTPS công khai để mạng xã hội tải được ảnh từ /generated.',
-    );
-  }
-  // Chạy local + APP_URL trỏ server thật: ảnh ghi ra đĩa máy local nhưng URL gửi cho mạng xã hội
-  // lại trỏ tới server → server trả 404, Meta báo "Không tải được file phương tiện" (subcode 2207052).
-  if (isLocalRequest(req)) {
-    throw new Error(
-      `Bạn đang chạy app ở máy local nhưng APP_URL trỏ tới ${publicBase.origin}. Ảnh đã xử lý chỉ được lưu trên máy này nên mạng xã hội không tải được. Hãy đăng từ server thật (${publicBase.origin}), hoặc dùng tunnel HTTPS (cloudflared/ngrok) trỏ về máy local và đặt APP_URL bằng URL tunnel đó.`,
-    );
-  }
+  const baseUrl = publicMediaBaseUrl(req);
   const original = await safeFetchBuffer(url, { timeoutMs: 60_000 }, 25 * 1024 * 1024);
   const scale = clampNumber(opts.scale, 1, 1.5, ZOOM);
   const frameThickness = Math.round(clampNumber(opts.barHeight, 0, 80, FRAME_THICKNESS));
@@ -592,7 +589,15 @@ export async function processSocialImageUrl(
     },
   ];
   const logo = showLogo
-    ? await logoOverlay(frame, outputWidth, outputHeight, renderScale, opts.logoUrl)
+    ? await logoOverlay(
+        frame,
+        outputWidth,
+        outputHeight,
+        renderScale,
+        opts.logoUrl,
+        {},
+        opts.defaultLogoUrl,
+      )
     : null;
   if (logo) overlays.push(logo);
 

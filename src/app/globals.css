@@ -533,6 +533,76 @@ body {
 /* Khối đáy Navigation (tài khoản + tín dụng) ghim xuống cuối (PrimaryNav là flex-column). */
 .nav-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 0; }
 
+/* Nhóm menu đóng gọn được: kéo vùng bấm của nút mũi tên phủ cả hàng tiêu đề. */
+.Polaris-Navigation__SectionHeading { position: relative; }
+.Polaris-Navigation__SectionHeading .Polaris-Navigation__Action { position: static; }
+.Polaris-Navigation__SectionHeading .Polaris-Navigation__Action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Khu quản trị theme của Forever. */
+.forever-color-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: var(--p-border-width-025) solid var(--p-color-border);
+}
+.forever-color-popover { padding: 12px; width: 204px; }
+.forever-color-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.forever-color-preset {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  border: var(--p-border-width-025) solid var(--p-color-border);
+  cursor: pointer;
+}
+.forever-color-preset[aria-pressed='true'],
+.forever-color-preset:focus-visible {
+  outline: 2px solid var(--p-color-border-focus);
+  outline-offset: 2px;
+}
+/* Xưởng tạo ảnh */
+/* Modal "fullScreen" của Polaris trên máy tính vẫn bị giới hạn ~620px nên phải nới riêng. */
+@media (min-width: 48em) {
+  .Polaris-Modal-Dialog__Modal.Polaris-Modal-Dialog--sizeFullScreen:has(.forever-studio-preview) {
+    /* 100% = vùng còn lại bên phải thanh menu (modal được căn giữa trong vùng đó). */
+    max-width: min(1200px, calc(100% - 32px));
+    height: calc(100vh - 32px);
+    max-height: calc(100vh - 32px);
+  }
+}
+.forever-studio-canvas {
+  display: block;
+  margin: 0 auto;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 210px);
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+}
+@media (min-width: 48em) {
+  .forever-studio-preview { position: sticky; top: 0; }
+}
+.forever-studio-item {
+  padding: 8px;
+  border: var(--p-border-width-025) solid var(--p-color-border);
+  border-radius: 8px;
+}
+.forever-asset-thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--p-color-bg-surface-secondary);
+}
+.forever-dropzone { padding: 14px 10px; }
+.forever-cell { max-width: 280px; white-space: normal; }
+
 /* Logo Amban và cụm tài khoản/token trong header. */
 .Polaris-TopBar__LogoContainer {
   justify-content: flex-start;

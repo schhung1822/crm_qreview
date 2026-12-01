@@ -142,6 +142,27 @@ Nguồn chân lý đầy đủ ở `prisma/schema.prisma`. Khái niệm cốt l�
 Quy tắc: **không bao giờ ghi đè bài mà không tạo Revision trước.** Mọi entity nội dung
 đều phải biết `locale` của mình.
 
+**Thương hiệu** (`qreview` | `forever`, cấu hình ở `src/lib/brands.ts`): `Connection` và
+`SocialPost` mang trường `brand`, dữ liệu cũ thuộc `qreview`. Trang riêng của Forever
+nằm ở `src/app/[locale]/forever/` và dùng chung màn hình đăng bài qua `BrandProvider`.
+Server suy ra thương hiệu từ kết nối được chọn, một lần đăng chỉ thuộc một thương hiệu.
+Logo Forever: `public/images/forever_duongban.png` (nền sáng, mặc định) và
+`forever_amban.png` (nền đậm); website `forever.io.vn` (thiếu file logo thì báo lỗi, không
+dùng logo Qreview). API ngoài `/api/v1/social-publish` và trang Báo cáo chỉ tính Qreview.
+
+**Theme landing page của Forever**: danh mục ở `src/lib/forever/themes.ts`; theme cùng kiểu
+API chỉ cần thêm một mục + chuỗi `foreverAdmin.themes.<key>`. Theme `wedding` gọi API ngoài
+(`API_forever.md`) qua `src/lib/forever/wedding/client.ts`; API key chỉ ở server, lưu mã
+hóa. Nội dung trang nằm ở API đó; CRM chỉ giữ `ForeverCustomer` và `ForeverSite` (khách
+nào dùng theme + slug nào). Trước khi sửa/xóa thiệp, nội dung cũ được lưu vào `Revision`
+(`connectionId = forever:<theme>`).
+
+**Xưởng tạo ảnh** (trang đăng bài Forever, bật bằng `imageStudio` trong `brands.ts`): bộ vẽ
+Canvas ở `src/lib/forever/studio/render.ts` (xem trước và ảnh xuất dùng chung), mẫu dựng
+sẵn ở `presets.ts`. Thêm loại thành phần: sửa `design.ts` (schema) → `render.ts` →
+`BlockEditor.tsx` → chuỗi `foreverStudio.blocks`. Ảnh dùng để đăng được lưu JPEG và trang
+đăng bài tắt bước xử lý ảnh.
+
 ---
 
 ## 6. AI provider — quy ước bắt buộc

@@ -34,6 +34,7 @@ import {
   SOCIAL_IMAGE_TEXT_MODE,
 } from '@/lib/social-publishing/image-overlay';
 import type { SocialPostRecord } from '@/lib/store/social-posts';
+import { useBrand } from '@/components/BrandProvider';
 
 interface SocialConnection {
   id: string;
@@ -96,6 +97,7 @@ function parseAffiliateLinks(value: string): string[] {
 
 export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
   const imageTextCopy = useSocialImageTextCopy();
+  const brand = useBrand();
   const post = posts[0];
   const initialMediaUrls = post.originalMediaUrls?.length
     ? post.originalMediaUrls
@@ -144,7 +146,7 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
   const isImageText = composerType === SOCIAL_IMAGE_TEXT_COMPOSER_TYPE;
 
   useEffect(() => {
-    fetch('/api/connections')
+    fetch(`/api/connections?brand=${brand}`)
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok)
@@ -176,7 +178,7 @@ export function SocialPostEditModal({ posts, onClose, onPublished }: Props) {
           reason instanceof Error ? reason.message : 'Không thể tải danh sách kết nối',
         );
       });
-  }, []);
+  }, [brand]);
 
   const selectedConnections = useMemo(
     () => (connections ?? []).filter((item) => selectedConnectionIds.includes(item.id)),

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth/current';
 import { runWithBiz } from '@/lib/biz/context';
+import { BRAND_CONFIG, brandOf } from '@/lib/brands';
 import { isSocialProvider, type SocialProvider } from '@/lib/connection-providers';
 import { assertPublicUrl } from '@/lib/security/ssrf';
 import {
@@ -17,6 +18,7 @@ import {
   addSocialPosts,
   deleteSocialPost,
   genSocialPostBatchId,
+  getSocialPostBatch,
 } from '@/lib/store/social-posts';
 import { recordUserEvent } from '@/lib/tracking/events';
 import { eventContext } from '@/lib/tracking/request';
@@ -165,36 +167,6 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const publishInput = { ...parsed.data, affiliateLinks };
-  if (parsed.data.mediaType === 'image') {
-    const rawImageUrls = originalMediaUrls;
-    if (rawImageUrls.length === 0) {
-      return NextResponse.json(
-        { error: 'Vui lòng nhập ít nhất một URL ảnh' },
-        { status: 400 },
-      );
-    }
-    if (parsed.data.imageProcessing?.enabled === false) {
-      publishInput.mediaUrl = rawImageUrls[0];
-      publishInput.mediaUrls = rawImageUrls;
-    } else {
-      try {
-        const processedUrls = await processSocialImageUrls(
-          rawImageUrls,
-          req,
-          parsed.data.title || 'social-image',
-          parsed.data.imageProcessing,
-        );
-        publishInput.mediaUrl = processedUrls[0];
-        publishInput.mediaUrls = processedUrls;
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Không thể xử lý ảnh trước khi đăng';
-        return NextResponse.json({ error: message }, { status: 502 });
-      }
-    }
-  }
-
   const loadedConnections = await runWithBiz({ userId: g.user.id, bizId: g.bizId }, () =>
     Promise.all(
       connectionIds.map((id) =>
@@ -217,6 +189,60 @@ export async function POST(req: Request) {
       { error: `Kết nối ${invalid.record.label} không phải mạng xã hội` },
       { status: 400 },
     );
+  }
+
+  // Thương hiệu suy ra từ chính các kênh được chọn (không tin client). Một lần đăng chỉ
+  // thuộc MỘT thương hiệu để nội dung và logo không lẫn sang nhau.
+  const brands = new Set(socialConnections.map((item) => brandOf(item.record.brand)));
+  if (brands.size > 1) {
+    return NextResponse.json(
+      { error: 'Không thể đăng cùng lúc lên kênh của hai thương hiệu khác nhau' },
+      { status: 400 },
+    );
+  }
+  const brand = brandOf(socialConnections[0].record.brand);
+  // Bài chờ duyệt bị xóa sau khi đăng nên cũng phải cùng thương hiệu với kênh đăng.
+  const reviewBatches = await runWithBiz({ userId: g.user.id, bizId: g.bizId }, () =>
+    Promise.all((parsed.data.reviewPostIds ?? []).map((id) => getSocialPostBatch(id))),
+  );
+  if (reviewBatches.flat().some((post) => brandOf(post.brand) !== brand)) {
+    return NextResponse.json(
+      { error: 'Bài chờ duyệt thuộc thương hiệu khác với kênh đăng đã chọn' },
+      { status: 400 },
+    );
+  }
+
+  const publishInput = { ...parsed.data, affiliateLinks };
+  if (parsed.data.mediaType === 'image') {
+    const rawImageUrls = originalMediaUrls;
+    if (rawImageUrls.length === 0) {
+      return NextResponse.json(
+        { error: 'Vui lòng nhập ít nhất một URL ảnh' },
+        { status: 400 },
+      );
+    }
+    if (parsed.data.imageProcessing?.enabled === false) {
+      publishInput.mediaUrl = rawImageUrls[0];
+      publishInput.mediaUrls = rawImageUrls;
+    } else {
+      try {
+        const processedUrls = await processSocialImageUrls(
+          rawImageUrls,
+          req,
+          parsed.data.title || 'social-image',
+          {
+            ...parsed.data.imageProcessing,
+            defaultLogoUrl: BRAND_CONFIG[brand].defaultLogoUrl,
+          },
+        );
+        publishInput.mediaUrl = processedUrls[0];
+        publishInput.mediaUrls = processedUrls;
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Không thể xử lý ảnh trước khi đăng';
+        return NextResponse.json({ error: message }, { status: 502 });
+      }
+    }
   }
 
   const eventBase = eventContext(req, { userId: g.user.id, bizId: g.bizId });
@@ -308,6 +334,7 @@ export async function POST(req: Request) {
         articleSource,
         urlSource,
         type: socialPostTypeOf(parsed.data.type),
+        brand,
         affiliateLinks: affiliateLinks.length ? affiliateLinks : undefined,
         providerPostId: item.ok ? item.result?.id : undefined,
         publishedUrl: item.ok ? item.result?.url : undefined,

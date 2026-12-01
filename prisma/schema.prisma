@@ -70,7 +70,11 @@ model Connection {
   seoPlugin String?  @db.Text
   encrypted String   @db.LongText
   status    String   @default("active")
+  // Thương hiệu sở hữu kết nối: qreview | forever (xem src/lib/brands.ts).
+  brand     String   @default("qreview")
   createdAt DateTime @default(now())
+
+  @@index([brand])
 }
 
 model Article {
@@ -174,6 +178,8 @@ model SocialPost {
   urlSource         String?  @db.Text
   // Chuyên mục: 1 = tin công nghệ, 2 = tin kinh tế, chính trị (xem lib/social-publishing/post-type.ts).
   type              Int      @default(1)
+  // Thương hiệu sở hữu bài đăng: qreview | forever (xem src/lib/brands.ts).
+  brand             String   @default("qreview")
   affiliateLinks    Json?
   providerPostId    String?  @db.Text
   publishedUrl      String?  @db.Text
@@ -189,6 +195,7 @@ model SocialPost {
   @@index([provider])
   @@index([articleSourceKey])
   @@index([type])
+  @@index([brand])
 }
 
 model Comment {
@@ -390,4 +397,32 @@ model Services {
   update_time  DateTime? @db.DateTime(0)
 
   @@index([nc_order], map: "services_order_idx")
+}
+
+// Khách hàng của thương hiệu Forever.
+model ForeverCustomer {
+  id        String   @id
+  name      String
+  phone     String   @default("")
+  email     String   @default("")
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+}
+
+// Một trang landing theo theme (vd một thiệp cưới) và khách đang dùng nó. Nội dung trang nằm ở
+// API của theme; title/status/publicUrl chỉ là bản lưu tạm để hiển thị (xem lib/store/forever.ts).
+model ForeverSite {
+  id         String   @id
+  themeKey   String   @db.VarChar(64)
+  slug       String   @db.VarChar(80)
+  customerId String?
+  title      String?  @db.Text
+  status     String   @default("draft")
+  publicUrl  String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now())
+
+  @@unique([themeKey, slug])
+  @@index([customerId])
 }

@@ -207,3 +207,26 @@ describe('chống tin trùng (ngày + nguồn + tiêu đề)', () => {
     expect(await findDuplicateSocialPost({ title: 'Tin C', articleSource: 'Genk' })).toBeNull();
   });
 });
+
+describe('tách bài theo thương hiệu', () => {
+  it('lọc danh sách và nguồn theo brand; bài không ghi brand thuộc Qreview', async () => {
+    await addSocialPosts([post({ text: 'qr', articleSource: 'Nguon A' })]);
+    await addSocialPosts([post({ text: 'fv', brand: 'forever', articleSource: 'Nguon B' })]);
+
+    const forever = await listSocialPostPage({ brand: 'forever' });
+    expect(forever.totalBatches).toBe(1);
+    expect(forever.posts.map((row) => row.text)).toEqual(['fv']);
+
+    const qreview = await listSocialPostPage({ brand: 'qreview' });
+    expect(qreview.posts.map((row) => row.text)).toEqual(['qr']);
+
+    const sources = await listSocialPostSources(undefined, 'forever');
+    expect(sources.sources.map((row) => row.label)).toEqual(['Nguon B']);
+  });
+
+  it('tin trùng chỉ so trong cùng thương hiệu', async () => {
+    await addSocialPosts([post({ title: 'Cung mot tin', brand: 'forever' })]);
+    expect(await findDuplicateSocialPost({ title: 'Cung mot tin' })).toBeNull();
+    expect(await findDuplicateSocialPost({ title: 'Cung mot tin', brand: 'forever' })).not.toBeNull();
+  });
+});

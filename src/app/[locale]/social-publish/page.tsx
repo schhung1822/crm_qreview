@@ -13,13 +13,17 @@ import {
   Text,
   TextField,
 } from '@shopify/polaris';
-import { useLocale } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
+import { useBrand } from '@/components/BrandProvider';
+import { ImageIcon } from '@/components/icons';
 import { ProviderLogo } from '@/components/provider-logos';
 import { SocialImageProcessingFields } from '@/components/SocialImageProcessingFields';
 import { SocialPostTypeSelect } from '@/components/SocialPostTypeSelect';
 import { SocialTextOverlayFields } from '@/components/SocialTextOverlayFields';
 import { useSocialImageTextCopy } from '@/components/use-social-image-text-copy';
+import { BRAND_CONFIG, DEFAULT_BRAND } from '@/lib/brands';
 import type { SocialProvider } from '@/lib/connection-providers';
 import type { SocialMediaType } from '@/lib/social-publishing';
 import {
@@ -40,6 +44,12 @@ import {
   type SocialImageProcessingMode,
 } from '@/lib/social-publishing/image-overlay';
 import { useSearchParams } from 'next/navigation';
+
+// Chỉ tải xưởng ảnh khi mở (và chỉ chạy ở trình duyệt vì dùng canvas).
+const ImageStudio = dynamic(
+  () => import('@/components/forever/studio/ImageStudio').then((module) => module.ImageStudio),
+  { ssr: false },
+);
 
 interface SocialConnection {
   id: string;
@@ -127,6 +137,12 @@ function markdownToCaption(markdown: string): string {
 
 export default function SocialPublishPage() {
   const locale = useLocale();
+  const t = useTranslations('brandPages');
+  const tStudio = useTranslations('foreverStudio.publish');
+  const brand = useBrand();
+  const brandConfig = BRAND_CONFIG[brand];
+  // Kho bài viết đã lưu là nội dung của Qreview nên thương hiệu khác không nạp được.
+  const isDefaultBrand = brand === DEFAULT_BRAND;
   const imageTextCopy = useSocialImageTextCopy();
   const searchParams = useSearchParams();
   const [connections, setConnections] = useState<SocialConnection[] | null>(null);
@@ -151,6 +167,8 @@ export default function SocialPublishPage() {
   const [urlSource, setUrlSource] = useState('');
   const [affiliateLinksText, setAffiliateLinksText] = useState('');
   const [privacy, setPrivacy] = useState('SELF_ONLY');
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioNotice, setStudioNotice] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [result, setResult] = useState<{
     tone: 'success' | 'warning' | 'critical';
@@ -162,8 +180,10 @@ export default function SocialPublishPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/connections').then((response) => response.json()),
-      fetch('/api/articles/draft').then((response) => response.json()),
+      fetch(`/api/connections?brand=${brand}`).then((response) => response.json()),
+      isDefaultBrand
+        ? fetch('/api/articles/draft').then((response) => response.json())
+        : Promise.resolve({ articles: [] }),
     ])
       .then(([connectionData, draftData]) => {
         const social = (connectionData.connections ?? []).filter(
@@ -184,7 +204,7 @@ export default function SocialPublishPage() {
         setDrafts(draftData.articles ?? []);
       })
       .catch(() => setConnections([]));
-  }, []);
+  }, [brand, isDefaultBrand]);
 
   // Bài chờ duyệt giữ connectionId từ lúc được tạo. Nếu kết nối đó đã bị xóa (xóa rồi thêm lại
   // sẽ ra id mới), id cũ vẫn nằm trong state nhưng KHÔNG có checkbox nào để bỏ chọn → bấm đăng
@@ -206,7 +226,7 @@ export default function SocialPublishPage() {
   useEffect(() => {
     const reviewId = searchParams.get('review');
     if (!reviewId) return;
-    fetch(`/api/social-posts?id=${encodeURIComponent(reviewId)}`)
+    fetch(`/api/social-posts?id=${encodeURIComponent(reviewId)}&brand=${brand}`)
       .then((response) => response.json())
       .then(
         (data: {
@@ -268,7 +288,7 @@ export default function SocialPublishPage() {
         },
       )
       .catch(() => {});
-  }, [searchParams]);
+  }, [brand, searchParams]);
 
   const selectedConnections = useMemo(
     () => (connections ?? []).filter((item) => selectedConnectionIds.includes(item.id)),
@@ -387,6 +407,17 @@ export default function SocialPublishPage() {
     setResult(null);
   }
 
+  // Ảnh thiết kế đã đúng bố cục nên phải TẮT bước xử lý ảnh (cắt vuông, phóng, thêm khung).
+  function applyStudioImage(url: string) {
+    const existing = mediaType === 'image' && !isImageText ? parseMediaUrls(mediaUrl) : [];
+    setComposerType('image');
+    setMediaUrl([...existing, url].join('\n'));
+    setImageProcessingEnabled(false);
+    setStudioOpen(false);
+    setStudioNotice(true);
+    setResult(null);
+  }
+
   async function loadDraft(id: string) {
     setDraftId(id);
     if (!id) return;
@@ -493,7 +524,11 @@ export default function SocialPublishPage() {
 
   return (
     <Page
-      title="Đăng mạng xã hội"
+      title={
+        isDefaultBrand
+          ? 'Đăng mạng xã hội'
+          : t('pageTitle', { title: 'Đăng mạng xã hội', brand: brandConfig.name })
+      }
       subtitle="Xuất bản bài viết, hình ảnh và short clip tới một hoặc nhiều tài khoản đã kết nối"
     >
       <BlockStack gap="400">
@@ -505,10 +540,14 @@ export default function SocialPublishPage() {
         {noConnections ? (
           <Banner
             tone="warning"
-            action={{ content: 'Thêm kết nối', url: `/${locale}/settings` }}
+            action={{ content: 'Thêm kết nối', url: `/${locale}${brandConfig.connectionsPath}` }}
           >
-            Chưa có kết nối mạng xã hội. Hãy thêm Facebook, Instagram, TikTok, Threads
-            hoặc YouTube trước.
+            {t('noConnections', {
+              brand: brandConfig.name,
+              platforms: brandConfig.socialProviders
+                .map((provider) => PLATFORM_NAMES[provider])
+                .join(', '),
+            })}
           </Banner>
         ) : null}
         {unsupportedConnections.length ? (
@@ -569,18 +608,20 @@ export default function SocialPublishPage() {
               <Text as="h2" variant="headingSm">
                 Nội dung
               </Text>
-              <Select
-                label="Nạp từ bài viết đã lưu"
-                options={[
-                  { label: 'Không chọn bài viết', value: '' },
-                  ...drafts.map((draft) => ({
-                    label: draft.title || '(Không tiêu đề)',
-                    value: draft.id,
-                  })),
-                ]}
-                value={draftId}
-                onChange={(value) => void loadDraft(value)}
-              />
+              {isDefaultBrand ? (
+                <Select
+                  label="Nạp từ bài viết đã lưu"
+                  options={[
+                    { label: 'Không chọn bài viết', value: '' },
+                    ...drafts.map((draft) => ({
+                      label: draft.title || '(Không tiêu đề)',
+                      value: draft.id,
+                    })),
+                  ]}
+                  value={draftId}
+                  onChange={(value) => void loadDraft(value)}
+                />
+              ) : null}
               <TextField
                 label="Tiêu đề"
                 value={title}
@@ -637,6 +678,23 @@ export default function SocialPublishPage() {
                     : 'Mỗi dòng một link — mỗi link sẽ được đăng thành một comment riêng dưới bài Facebook. Các nền tảng khác bỏ qua.'
                 }
               />
+              {brandConfig.imageStudio ? (
+                <BlockStack gap="200">
+                  <InlineStack gap="200" blockAlign="center">
+                    <Button icon={ImageIcon} onClick={() => setStudioOpen(true)}>
+                      {tStudio('open')}
+                    </Button>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      {tStudio('openHint')}
+                    </Text>
+                  </InlineStack>
+                  {studioNotice ? (
+                    <Banner tone="success" onDismiss={() => setStudioNotice(false)}>
+                      {tStudio('added')}
+                    </Banner>
+                  ) : null}
+                </BlockStack>
+              ) : null}
               {mediaType !== 'text' ? (
                 <TextField
                   label={
@@ -794,6 +852,15 @@ export default function SocialPublishPage() {
           </BlockStack>
         </InlineGrid>
       </BlockStack>
+      {studioOpen ? (
+        <ImageStudio
+          brandName={brandConfig.name}
+          defaultLogoUrl={brandConfig.defaultLogoUrl}
+          darkLogoUrl={brandConfig.darkLogoUrl}
+          onClose={() => setStudioOpen(false)}
+          onUse={applyStudioImage}
+        />
+      ) : null}
     </Page>
   );
 }

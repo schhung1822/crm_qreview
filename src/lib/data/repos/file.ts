@@ -4,9 +4,11 @@ import path from 'node:path';
 import type { UserRecord } from '../../auth/users';
 import type { ArticleRecord } from '../../store/articles';
 import type { ConnectionRecord } from '../../store/connections';
+import type { ForeverCustomerRecord, ForeverSiteRecord } from '../../store/forever';
 import type { KeywordSetRecord } from '../../store/keywordsets';
 import type { PlanRecord } from '../../store/plans';
 import type { SocialPostRecord } from '../../store/social-posts';
+import { brandOf } from '../../brands';
 import { socialPostTypeOf } from '../../social-publishing/post-type';
 import { sourceKey, sourceLabel } from '../../social-publishing/source';
 import { mutateJson, readJson } from '../json-store';
@@ -15,6 +17,7 @@ import {
   type ArticlesRepo,
   type ConfigRepo,
   type ConnectionsRepo,
+  type ForeverRepo,
   type KeywordSetsRepo,
   type PlansRepo,
   type Repositories,
@@ -38,6 +41,8 @@ const keywordSetsFile = () => file('keywordsets.json');
 const plansFile = () => file('plans.json');
 const socialPostsFile = () => file('social-posts.json');
 const configFile = () => file('app-config.json');
+const foreverCustomersFile = () => file('forever-customers.json');
+const foreverSitesFile = () => file('forever-sites.json');
 
 const usersRepo: UsersRepo = {
   all: () => readJson<UserRecord[]>(usersFile(), []),
@@ -192,6 +197,7 @@ function newestFirst(rows: SocialPostRecord[]): SocialPostRecord[] {
 }
 
 function matchesFilter(post: SocialPostRecord, filter: SocialPostFilter): boolean {
+  if (filter.brand && brandOf(post.brand) !== filter.brand) return false;
   // Bản ghi JSON cũ chưa có type → coi như chuyên mục mặc định (giống DEFAULT 1 ở DB).
   if (filter.type && socialPostTypeOf(post.type) !== filter.type) return false;
   if (filter.provider && post.provider !== filter.provider) return false;
@@ -229,11 +235,12 @@ const socialPostsRepo: SocialPostsRepo = {
   async since(createdAtIso) {
     return newestFirst((await allSocialPosts()).filter((row) => row.createdAt >= createdAtIso));
   },
-  async sources(type) {
+  async sources(type, brand) {
     const counts = new Map<string, { label: string; count: number }>();
     let missing = 0;
     for (const post of await allSocialPosts()) {
       if (type && socialPostTypeOf(post.type) !== type) continue;
+      if (brand && brandOf(post.brand) !== brand) continue;
       const key = sourceKey(post.articleSource);
       if (!key) {
         missing += 1;
@@ -263,6 +270,48 @@ const socialPostsRepo: SocialPostsRepo = {
   },
 };
 
+const allForeverCustomers = () =>
+  readJson<ForeverCustomerRecord[]>(foreverCustomersFile(), []);
+const allForeverSites = () => readJson<ForeverSiteRecord[]>(foreverSitesFile(), []);
+const sameSite = (row: ForeverSiteRecord, themeKey: string, slug: string) =>
+  row.themeKey === themeKey && row.slug === slug;
+
+const foreverRepo: ForeverRepo = {
+  customers: allForeverCustomers,
+  async customer(id) {
+    return (await allForeverCustomers()).find((row) => row.id === id) ?? null;
+  },
+  saveCustomer: (record) =>
+    mutateJson<ForeverCustomerRecord[], void>(foreverCustomersFile(), [], (rows) => [
+      [...rows.filter((row) => row.id !== record.id), record],
+      undefined,
+    ]),
+  async removeCustomer(id) {
+    await mutateJson<ForeverSiteRecord[], void>(foreverSitesFile(), [], (rows) => [
+      rows.map((row) => (row.customerId === id ? { ...row, customerId: undefined } : row)),
+      undefined,
+    ]);
+    await mutateJson<ForeverCustomerRecord[], void>(foreverCustomersFile(), [], (rows) => [
+      rows.filter((row) => row.id !== id),
+      undefined,
+    ]);
+  },
+  sites: allForeverSites,
+  async site(themeKey, slug) {
+    return (await allForeverSites()).find((row) => sameSite(row, themeKey, slug)) ?? null;
+  },
+  saveSite: (record) =>
+    mutateJson<ForeverSiteRecord[], void>(foreverSitesFile(), [], (rows) => [
+      [...rows.filter((row) => !sameSite(row, record.themeKey, record.slug)), record],
+      undefined,
+    ]),
+  removeSite: (themeKey, slug) =>
+    mutateJson<ForeverSiteRecord[], void>(foreverSitesFile(), [], (rows) => [
+      rows.filter((row) => !sameSite(row, themeKey, slug)),
+      undefined,
+    ]),
+};
+
 const configRepo: ConfigRepo = {
   async get(key, fallback) {
     const all = await readJson<Record<string, unknown>>(configFile(), {});
@@ -283,5 +332,6 @@ export const fileRepositories: Repositories = {
   keywordSets: keywordSetsRepo,
   plans: plansRepo,
   socialPosts: socialPostsRepo,
+  forever: foreverRepo,
   config: configRepo,
 };

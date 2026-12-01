@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { guard } from '@/lib/auth/current';
 import { runWithBiz } from '@/lib/biz/context';
+import { brandOf } from '@/lib/brands';
 import { isSocialProvider } from '@/lib/connection-providers';
 import { parseSocialPostType } from '@/lib/social-publishing/post-type';
 import {
@@ -24,6 +25,7 @@ function readFilter(url: URL): SocialPostFilter {
   const status = url.searchParams.get('status') || '';
   const source = url.searchParams.get('source') || '';
   return {
+    brand: brandOf(url.searchParams.get('brand')),
     type: parseSocialPostType(url.searchParams.get('type')),
     provider: isSocialProvider(provider) ? provider : undefined,
     status: STATUSES.includes(status) ? status : undefined,
@@ -45,7 +47,8 @@ export async function GET(req: Request) {
   const id = url.searchParams.get('id');
   if (id) {
     const batch = await runWithBiz({ userId: g.user.id, bizId: g.bizId }, () => getSocialPostBatch(id));
-    if (!batch.length) return NextResponse.json({ error: 'Khong tim thay bai cho duyet' }, { status: 404 });
+    if (!batch.length || brandOf(batch[0].brand) !== brandOf(url.searchParams.get('brand')))
+      return NextResponse.json({ error: 'Khong tim thay bai cho duyet' }, { status: 404 });
     return NextResponse.json({ post: batch[0], posts: batch });
   }
 
@@ -58,7 +61,7 @@ export async function GET(req: Request) {
       // Bộ lọc nguồn dựng theo chuyên mục đang xem (tab công nghệ / kinh tế, chính trị).
       const [page, sourceList] = await Promise.all([
         listSocialPostPage(filter, limit, offset),
-        listSocialPostSources(filter.type),
+        listSocialPostSources(filter.type, filter.brand),
       ]);
       return { ...page, sources: sourceList.sources, missingSource: sourceList.missing };
     },

@@ -1,6 +1,7 @@
 // Kho kết nối CMS - credential mã hóa AES-GCM, lưu file .data/biz/<bizId>/connections.json.
 // CÔ LẬP THEO BIZ: mỗi biz chỉ thấy/dùng kết nối của biz đó. Server-only. KHÔNG trả credential ra client.
 import { randomBytes } from 'node:crypto';
+import { brandOf, DEFAULT_BRAND, type Brand } from '../brands';
 import { decrypt, encrypt } from '../crypto';
 import { bizFile } from '../data/biz-path';
 import { mutateJson, readJson } from '../data/json-store';
@@ -19,6 +20,7 @@ export interface ConnectionInput {
   pathStrategy?: 'subdir' | 'subdomain';
   seoPlugin?: string; // wordpress: yoast | rankmath | none
   credentials: Record<string, string>;
+  brand?: Brand; // Bỏ trống = Qreview.
 }
 
 export interface ConnectionRecord {
@@ -32,10 +34,14 @@ export interface ConnectionRecord {
   status: 'active' | 'error';
   createdAt: string;
   encrypted: string;
+  brand?: Brand; // Bản ghi file cũ chưa có trường này = Qreview.
 }
 
 // Bản an toàn để trả về client (không có credential).
-export type ConnectionPublic = Omit<ConnectionRecord, 'encrypted'> & { kind: 'cms' | 'social' };
+export type ConnectionPublic = Omit<ConnectionRecord, 'encrypted' | 'brand'> & {
+  brand: Brand;
+  kind: 'cms' | 'social';
+};
 
 const NAME = 'connections.json';
 
@@ -48,20 +54,28 @@ function toPublic(r: ConnectionRecord): ConnectionPublic {
   const { encrypted: _omit, ...rest } = r;
   void _omit;
   const social = isSocialProvider(r.provider);
-  return { ...rest, status: social ? 'active' : rest.status, kind: social ? 'social' : 'cms' };
+  return {
+    ...rest,
+    brand: brandOf(rest.brand),
+    status: social ? 'active' : rest.status,
+    kind: social ? 'social' : 'cms',
+  };
 }
 
 function genId(): string {
   return 'conn_' + randomBytes(9).toString('hex');
 }
 
-export async function listConnections(): Promise<ConnectionPublic[]> {
-  return (await readAll()).map(toPublic);
+// Bỏ trống `brand` = mọi thương hiệu.
+export async function listConnections(brand?: Brand): Promise<ConnectionPublic[]> {
+  const rows = (await readAll()).map(toPublic);
+  return brand ? rows.filter((row) => row.brand === brand) : rows;
 }
 
 export async function createConnection(input: ConnectionInput): Promise<ConnectionPublic> {
   const record: ConnectionRecord = {
     id: genId(),
+    brand: input.brand ?? DEFAULT_BRAND,
     provider: input.provider,
     label: input.label,
     baseUrl: input.baseUrl,

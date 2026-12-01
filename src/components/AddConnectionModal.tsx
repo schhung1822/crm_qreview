@@ -3,7 +3,8 @@
 import { Banner, FormLayout, Modal, Select, TextField } from '@shopify/polaris';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
-import { CONNECTION_PROVIDERS, type ConnectionProvider } from '@/lib/connection-providers';
+import { BRAND_CONFIG, DEFAULT_BRAND, type Brand } from '@/lib/brands';
+import type { ConnectionProvider } from '@/lib/connection-providers';
 
 export type { ConnectionProvider };
 
@@ -171,16 +172,19 @@ export const PROVIDER_CFG: Record<
 
 // Modal thêm kết nối CMS (WordPress/Wix/Shopify). Dùng chung cho trang Quản lý kết nối.
 export function AddConnectionModal({
+  brand = DEFAULT_BRAND,
   presetProvider,
   onClose,
   onSaved,
 }: {
+  brand?: Brand;
   presetProvider?: ConnectionProvider;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const tc = useTranslations('connections');
-  const initialProvider = presetProvider ?? 'wordpress';
+  const providerOptions = BRAND_CONFIG[brand].connectionProviders;
+  const initialProvider = presetProvider ?? providerOptions[0];
   const [provider, setProvider] = useState<ConnectionProvider>(initialProvider);
   const [label, setLabel] = useState('');
   const [baseUrl, setBaseUrl] = useState(PROVIDER_CFG[initialProvider].defaultBaseUrl ?? '');
@@ -233,6 +237,7 @@ export function AddConnectionModal({
 
   const payload = useMemo(
     () => ({
+      brand,
       provider,
       label: label || cfg.name,
       baseUrl,
@@ -240,7 +245,7 @@ export function AddConnectionModal({
       credentials: creds,
       locale: 'vi',
     }),
-    [provider, label, baseUrl, seoPlugin, creds, cfg.name],
+    [brand, provider, label, baseUrl, seoPlugin, creds, cfg.name],
   );
 
   const canSubmit =
@@ -300,7 +305,7 @@ export function AddConnectionModal({
         <FormLayout>
           <Select
             label={tc('provider')}
-            options={CONNECTION_PROVIDERS.map((id) => ({
+            options={providerOptions.map((id) => ({
               label: `${PROVIDER_CFG[id].name}${PROVIDER_CFG[id].kind === 'social' ? ' · Mạng xã hội' : ''}`,
               value: id,
             }))}

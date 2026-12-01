@@ -524,3 +524,19 @@ async function runProcessingSource(
   const savedBase64 = String(lastCall?.[0]);
   return Buffer.from(savedBase64, 'base64');
 }
+
+describe('logo theo thương hiệu', () => {
+  const missingLogo = '/images/brands/khong-ton-tai/logo.png';
+
+  it('báo lỗi khi thương hiệu khác thiếu file logo, không mượn logo Qreview', async () => {
+    await expect(
+      runProcessingBuffer(600, 600, { defaultLogoUrl: missingLogo }),
+    ).rejects.toThrow(missingLogo);
+  });
+
+  it('vẫn xử lý được khi người dùng tắt chèn logo', async () => {
+    await expect(
+      runProcessingBuffer(600, 600, { defaultLogoUrl: missingLogo, showLogo: false }),
+    ).resolves.toBeInstanceOf(Buffer);
+  });
+});

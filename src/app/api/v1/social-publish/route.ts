@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { bearerAuth } from '@/lib/auth/bearer';
 import { runWithBiz } from '@/lib/biz/context';
+import { DEFAULT_BRAND } from '@/lib/brands';
 import type { SocialProvider } from '@/lib/connection-providers';
 import { assertPublicUrl } from '@/lib/security/ssrf';
 import { clientIp, rateLimit } from '@/lib/security/rate-limit';
@@ -283,7 +284,9 @@ export async function POST(req: Request) {
     return json({ error: 'Vui long truyen URL video' }, 400, d.origin);
   const connections = await runWithBiz(
     { userId: a.token.createdBy, bizId: 'global' },
-    () => listConnections(),
+    // API này chỉ phục vụ Qreview: nếu lấy mọi thương hiệu, việc chọn kênh theo nền tảng
+    // có thể gán bài Qreview sang kênh của thương hiệu khác.
+    () => listConnections(DEFAULT_BRAND),
   );
   const selectedConnections = providers
     .map((provider) =>
@@ -305,7 +308,7 @@ export async function POST(req: Request) {
   const type = parseSocialPostType(parsed.data.type) ?? DEFAULT_SOCIAL_POST_TYPE;
   // Không nhận tin trùng: cùng ngày + cùng nguồn + cùng tiêu đề với một bài đã có.
   const duplicate = await runWithBiz({ userId: a.token.createdBy, bizId: 'global' }, () =>
-    findDuplicateSocialPost({ title: parsed.data.title, articleSource }),
+    findDuplicateSocialPost({ title: parsed.data.title, articleSource, brand: DEFAULT_BRAND }),
   );
   if (duplicate) {
     return json(
@@ -346,6 +349,7 @@ export async function POST(req: Request) {
         articleSource,
         urlSource: urlSource,
         type,
+        brand: DEFAULT_BRAND,
         status: 'pending_review',
         createdBy: a.token.createdBy,
         source: 'external_api',

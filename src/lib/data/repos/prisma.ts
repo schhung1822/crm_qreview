@@ -13,7 +13,9 @@ import type { ConnectionRecord, ConnectionProvider } from '../../store/connectio
 import type { KeywordSetRecord, StoredKeyword } from '../../store/keywordsets';
 import type { PlanItem, PlanRecord } from '../../store/plans';
 import type { SocialPostRecord } from '../../store/social-posts';
+import type { ForeverCustomerRecord, ForeverSiteRecord } from '../../store/forever';
 import { socialPostTypeOf } from '../../social-publishing/post-type';
+import { brandOf, DEFAULT_BRAND } from '../../brands';
 import { sourceKey, sourceLabel } from '../../social-publishing/source';
 import { NO_SOURCE_KEY, type Repositories, type SocialPostFilter } from './types';
 
@@ -100,6 +102,7 @@ function socialPostOut(r: Record<string, unknown>): SocialPostRecord {
     articleSource: orUndefined(r.articleSource as string | null),
     urlSource: orUndefined(r.urlSource as string | null),
     type: socialPostTypeOf(r.type),
+    brand: brandOf(r.brand),
     affiliateLinks: jsonArray(r.affiliateLinks),
     providerPostId: orUndefined(r.providerPostId as string | null),
     publishedUrl: orUndefined(r.publishedUrl as string | null),
@@ -129,6 +132,7 @@ function socialPostIn(r: SocialPostRecord) {
     articleSourceKey: sourceKey(r.articleSource) || null,
     urlSource: r.urlSource ?? null,
     type: socialPostTypeOf(r.type),
+    brand: brandOf(r.brand),
     affiliateLinks: (r.affiliateLinks as unknown as object) ?? undefined,
     providerPostId: r.providerPostId ?? null,
     publishedUrl: r.publishedUrl ?? null,
@@ -142,6 +146,7 @@ function socialPostIn(r: SocialPostRecord) {
 
 function socialPostWhere(filter: SocialPostFilter) {
   const where: Record<string, unknown> = {};
+  if (filter.brand) where.brand = filter.brand;
   if (filter.type) where.type = filter.type;
   if (filter.provider) where.provider = filter.provider;
   if (filter.status) where.status = filter.status;
@@ -164,6 +169,7 @@ function socialPostWhere(filter: SocialPostFilter) {
 function connectionOut(r: Record<string, unknown>): ConnectionRecord {
   return {
     id: r.id as string,
+    brand: brandOf(r.brand),
     provider: r.provider as ConnectionProvider,
     label: r.label as string,
     baseUrl: r.baseUrl as string,
@@ -173,6 +179,33 @@ function connectionOut(r: Record<string, unknown>): ConnectionRecord {
     status: r.status as 'active' | 'error',
     encrypted: r.encrypted as string,
     createdAt: iso(r.createdAt as Date),
+  };
+}
+
+// ─────────────────────── Forever ↔ hàng DB ───────────────────────
+function foreverCustomerOut(r: Record<string, unknown>): ForeverCustomerRecord {
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    phone: r.phone as string,
+    email: r.email as string,
+    note: (r.note as string | null) ?? '',
+    createdAt: iso(r.createdAt as Date),
+    updatedAt: iso(r.updatedAt as Date),
+  };
+}
+
+function foreverSiteOut(r: Record<string, unknown>): ForeverSiteRecord {
+  return {
+    id: r.id as string,
+    themeKey: r.themeKey as string,
+    slug: r.slug as string,
+    customerId: (r.customerId as string | null) ?? undefined,
+    title: (r.title as string | null) ?? undefined,
+    status: r.status === 'published' ? 'published' : 'draft',
+    publicUrl: (r.publicUrl as string | null) ?? undefined,
+    createdAt: iso(r.createdAt as Date),
+    updatedAt: iso(r.updatedAt as Date),
   };
 }
 
@@ -260,6 +293,7 @@ export const prismaRepositories: Repositories = {
         id: r.id, provider: r.provider, label: r.label, baseUrl: r.baseUrl,
         seoPlugin: r.seoPlugin ?? null,
         encrypted: r.encrypted, status: r.status, createdAt: new Date(r.createdAt),
+        brand: r.brand ?? DEFAULT_BRAND,
       };
       try {
         await prisma.connection.create({ data });
@@ -267,7 +301,7 @@ export const prismaRepositories: Repositories = {
         const message = error instanceof Error ? error.message : '';
         if (!message.includes('bizId') && !message.includes('doesn\'t have a default value')) throw error;
         await prisma.$executeRawUnsafe(
-          'INSERT INTO `Connection` (id, bizId, provider, label, baseUrl, locale, pathStrategy, seoPlugin, encrypted, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO `Connection` (id, bizId, provider, label, baseUrl, locale, pathStrategy, seoPlugin, encrypted, status, createdAt, brand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           r.id,
           'global',
           r.provider,
@@ -279,6 +313,7 @@ export const prismaRepositories: Repositories = {
           r.encrypted,
           r.status,
           new Date(r.createdAt),
+          r.brand ?? DEFAULT_BRAND,
         );
       }
     },
@@ -415,10 +450,10 @@ export const prismaRepositories: Repositories = {
       });
       return rows.map(socialPostOut);
     },
-    async sources(type) {
+    async sources(type, brand) {
       const groups = await prisma.socialPost.groupBy({
         by: ['articleSourceKey'],
-        where: type ? { type } : undefined,
+        where: socialPostWhere({ type, brand }),
         _count: { _all: true },
         _max: { articleSource: true },
       });
@@ -448,6 +483,69 @@ export const prismaRepositories: Repositories = {
   },
 
   // Cấu hình key→JSON: có ngữ cảnh biz → BizConfig (cô lập theo biz); không có → PlatformConfig (toàn cục).
+  forever: {
+    async customers() {
+      return (await prisma.foreverCustomer.findMany()).map(foreverCustomerOut);
+    },
+    async customer(id) {
+      const row = await prisma.foreverCustomer.findUnique({ where: { id } });
+      return row ? foreverCustomerOut(row) : null;
+    },
+    async saveCustomer(r) {
+      const data = {
+        name: r.name,
+        phone: r.phone,
+        email: r.email,
+        note: r.note,
+        createdAt: new Date(r.createdAt),
+        updatedAt: new Date(r.updatedAt),
+      };
+      await prisma.foreverCustomer.upsert({
+        where: { id: r.id },
+        create: { id: r.id, ...data },
+        update: data,
+      });
+    },
+    async removeCustomer(id) {
+      await prisma.$transaction([
+        prisma.foreverSite.updateMany({ where: { customerId: id }, data: { customerId: null } }),
+        prisma.foreverCustomer.deleteMany({ where: { id } }),
+      ]);
+    },
+    async sites() {
+      return (await prisma.foreverSite.findMany()).map(foreverSiteOut);
+    },
+    async site(themeKey, slug) {
+      const row = await prisma.foreverSite.findUnique({
+        where: { themeKey_slug: { themeKey, slug } },
+      });
+      return row ? foreverSiteOut(row) : null;
+    },
+    async saveSite(r) {
+      const data = {
+        customerId: r.customerId ?? null,
+        title: r.title ?? null,
+        status: r.status,
+        publicUrl: r.publicUrl ?? null,
+        updatedAt: new Date(r.updatedAt),
+      };
+      await prisma.foreverSite.upsert({
+        where: { themeKey_slug: { themeKey: r.themeKey, slug: r.slug } },
+        create: {
+          id: r.id,
+          themeKey: r.themeKey,
+          slug: r.slug,
+          createdAt: new Date(r.createdAt),
+          ...data,
+        },
+        update: data,
+      });
+    },
+    async removeSite(themeKey, slug) {
+      await prisma.foreverSite.deleteMany({ where: { themeKey, slug } });
+    },
+  },
+
   config: {
     async get(key, fallback) {
       const row = await prisma.platformConfig.findUnique({ where: { key } });

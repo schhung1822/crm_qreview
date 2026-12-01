@@ -2,10 +2,12 @@
 
 import { BlockStack, Text, TextField } from '@shopify/polaris';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useBrand } from '@/components/BrandProvider';
 import {
   formatSocialImageTextCopy,
   useSocialImageTextCopy,
 } from '@/components/use-social-image-text-copy';
+import { BRAND_CONFIG } from '@/lib/brands';
 import {
   SOCIAL_IMAGE_TEXT_COLOR,
   SOCIAL_IMAGE_TEXT_FADE_RATIO,
@@ -54,6 +56,7 @@ export function SocialTextOverlayFields({
   onLogoUrlChange,
 }: Props) {
   const copy = useSocialImageTextCopy();
+  const brandConfig = BRAND_CONFIG[useBrand()];
   const [overlayTouched, setOverlayTouched] = useState(false);
   const [sourceAspectRatio, setSourceAspectRatio] = useState(1);
   // Cách chia dòng + cỡ chữ đã đo cho nội dung `source` (cùng quy tắc chọn với renderer).
@@ -67,7 +70,7 @@ export function SocialTextOverlayFields({
   const previewTextContentRef = useRef<HTMLDivElement>(null);
   const previewImageUrl = safeImageUrl(imageUrl);
   const previewImage = cssUrl(imageUrl);
-  const previewLogoUrl = safeImageUrl(logoUrl) || '/images/qreview_toke.webp';
+  const previewLogoUrl = safeImageUrl(logoUrl) || brandConfig.defaultLogoUrl;
   const hasOverlayText = Boolean(normalizeSocialImageText(overlayText));
   const previewSource = normalizeSocialImageText(overlayText) || copy.previewPlaceholder;
   // Trước khi đo xong (lần render đầu / vừa gõ) tạm dùng cách chia mặc định để chữ không nháy.
@@ -193,8 +196,8 @@ export function SocialTextOverlayFields({
         value={logoUrl}
         onChange={onLogoUrlChange}
         autoComplete="off"
-        placeholder={copy.logoPlaceholder}
-        helpText={copy.logoHelp}
+        placeholder={formatSocialImageTextCopy(copy.logoPlaceholder, { brand: brandConfig.name })}
+        helpText={formatSocialImageTextCopy(copy.logoHelp, { brand: brandConfig.name })}
       />
       <Text as="p" tone="subdued">
         {formatSocialImageTextCopy(copy.layoutHelp, { color: SOCIAL_IMAGE_TEXT_COLOR })}

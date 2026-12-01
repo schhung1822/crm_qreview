@@ -4,7 +4,9 @@
 // mật khẩu, bảo vệ owner…) vẫn ở store/auth gọi xuống đây.
 import type { UserRecord } from '../../auth/users';
 import type { ArticleRecord } from '../../store/articles';
+import type { Brand } from '../../brands';
 import type { ConnectionRecord } from '../../store/connections';
+import type { ForeverCustomerRecord, ForeverSiteRecord } from '../../store/forever';
 import type { ImageConfig } from '../../store/image-config';
 import type { KeywordSetRecord } from '../../store/keywordsets';
 import type { PlanRecord } from '../../store/plans';
@@ -66,6 +68,8 @@ export interface PlansRepo {
 
 // Bộ lọc bài đăng mạng xã hội. Rỗng = không lọc theo tiêu chí đó.
 export interface SocialPostFilter {
+  // Bỏ trống = mọi thương hiệu.
+  brand?: Brand;
   // Chuyên mục (cột type): 1 = tin công nghệ, 2 = tin kinh tế, chính trị.
   type?: SocialPostType;
   provider?: string;
@@ -95,10 +99,23 @@ export interface SocialPostsRepo {
   batch(id: string): Promise<SocialPostRecord[]>;
   since(createdAtIso: string): Promise<SocialPostRecord[]>;
   // type: chỉ đếm nguồn trong một chuyên mục (bỏ trống = mọi chuyên mục).
-  sources(type?: SocialPostType): Promise<{ rows: SocialPostSource[]; missing: number }>;
+  sources(type?: SocialPostType, brand?: Brand): Promise<{ rows: SocialPostSource[]; missing: number }>;
   insertMany(records: SocialPostRecord[]): Promise<void>;
   remove(id: string): Promise<void>;
   count(): Promise<number>;
+}
+
+// Khách hàng Forever và trang theme của họ. Mỗi trang là duy nhất theo (themeKey, slug).
+export interface ForeverRepo {
+  customers(): Promise<ForeverCustomerRecord[]>;
+  customer(id: string): Promise<ForeverCustomerRecord | null>;
+  saveCustomer(record: ForeverCustomerRecord): Promise<void>;
+  // Xóa khách đồng thời bỏ gán các trang của khách (không xóa trang).
+  removeCustomer(id: string): Promise<void>;
+  sites(): Promise<ForeverSiteRecord[]>;
+  site(themeKey: string, slug: string): Promise<ForeverSiteRecord | null>;
+  saveSite(record: ForeverSiteRecord): Promise<void>;
+  removeSite(themeKey: string, slug: string): Promise<void>;
 }
 
 export interface ConfigRepo {
@@ -114,6 +131,7 @@ export interface Repositories {
   keywordSets: KeywordSetsRepo;
   plans: PlansRepo;
   socialPosts: SocialPostsRepo;
+  forever: ForeverRepo;
   config: ConfigRepo;
 }
 
